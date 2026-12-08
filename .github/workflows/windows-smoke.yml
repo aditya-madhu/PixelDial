@@ -1,0 +1,48 @@
+name: Windows smoke test
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test setup and first launch from an extracted ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'PixelDial-Windows.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'PixelDial smoke test'
+          git archive -o $zip HEAD
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir
+          Set-Location $dir
+          cmd /d /c 'call "Setup AI.cmd" < nul'
+          if ($LASTEXITCODE -ne 0) { throw 'AI setup failed' }
+          foreach ($file in 'realesrgan-ncnn-vulkan.exe','models/realesrgan-x4plus.bin','models/realesrgan-x4plus-anime.bin') {
+            if (!(Test-Path "engine/$file")) { throw "Missing $file" }
+          }
+          $env:BROWSER = 'nonexistent-browser'
+          $out = Join-Path $env:RUNNER_TEMP 'pixeldial-start.log'
+          $err = Join-Path $env:RUNNER_TEMP 'pixeldial-start.err'
+          $launcher = Start-Process cmd -ArgumentList '/d /c Start.cmd < nul' -WorkingDirectory $dir -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+          try {
+            $url = $null
+            for ($i=0; $i -lt 180; $i++) {
+              $log = Get-Content $out -Raw
+              if ($log -match 'Open (http://127\.0\.0\.1:\d+)') { $url = $Matches[1]; break }
+              if ($launcher.HasExited) { break }
+              Start-Sleep -Seconds 1
+            }
+            if (!$url) { Get-Content $out,$err; throw 'Start.cmd did not start PixelDial' }
+            $env:PIXELDIAL_SMOKE_URL = $url
+            & .\.venv\Scripts\python.exe tests\windows_smoke.py
+            if ($LASTEXITCODE -ne 0) { throw 'HTTP smoke test failed' }
+            & .\.venv\Scripts\python.exe -m unittest discover -s tests
+            if ($LASTEXITCODE -ne 0) { throw 'Regression suite failed' }
+          } finally {
+            if (!$launcher.HasExited) { taskkill /PID $launcher.Id /T /F | Out-Null }
+          }
