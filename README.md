@@ -1,10 +1,10 @@
-# Detail Lab
+# PixelDial
 
 **A local photo upscaler for Windows.** Inspect a roof shingle, a strand of hair, or a line of small text before you upscale the whole frame. Blend Real-ESRGAN with bicubic resizing, then export at **2× or 4×**. After setup, image processing works offline.
 
 [Windows quick start](#windows-quick-start) · [Inside the editor](#inside-the-editor) · [Quality benchmark](#quality-benchmark) · [Export limits](#export-limits)
 
-![Detail Lab editor displaying a mountain cabin, a draggable crop selector, and the export settings panel](docs/editor.jpg)
+![PixelDial editor displaying a mountain cabin, a draggable crop selector, and the export settings panel](docs/editor.jpg)
 
 ## Windows quick start
 
@@ -55,7 +55,7 @@ JPG, PNG and WebP inputs are limited to **24 MiB per file**. PNG output preserve
 <details>
 <summary><strong>How local processing works</strong></summary>
 
-The Flask app listens on the loopback interface. Pillow handles decoding, orientation, resizing, and export. AI inference uses the upstream Vulkan executable with 128-pixel engine tiles. For a 2× AI export, Detail Lab restores overlapping image regions at 4×, downsamples them with Lanczos, and joins their centers. The final canvas still needs system RAM.
+The Flask app listens on the loopback interface. Pillow handles decoding, orientation, resizing, and export. AI inference uses the upstream Vulkan executable with 128-pixel engine tiles. For a 2× AI export, PixelDial restores overlapping image regions at 4×, downsamples them with Lanczos, and joins their centers. The final canvas still needs system RAM.
 
 The browser packages completed batch images locally using fflate. The quality benchmark uses NumPy for RGB PSNR and SSIM over valid 7 × 7 windows.
 

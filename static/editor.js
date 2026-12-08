@@ -11,7 +11,7 @@ function resetBlend(){
  }
  if(mixedURL){URL.revokeObjectURL(mixedURL);mixedURL=null}
 }
-function auth(){return {'X-DetailLab':document.querySelector('meta[name=local-token]').content}}
+function auth(){return {'X-PixelDial':document.querySelector('meta[name=local-token]').content}}
 function clearResult(){
  fullReady=false;resetBlend();el('poster').hidden=!loaded;el('save').hidden=true;el('zoom').disabled=true;
  el('stage').classList.remove('comparing');
@@ -103,7 +103,7 @@ el('testGpu').onclick=async()=>{
  try{
   await settleBlend();
   const selected=el('device').value;
-  const response=await fetch('/benchmark?'+new URLSearchParams({gpu:selected}),{method:'POST',headers:{'X-DetailLab':document.querySelector('meta[name=local-token]').content}});
+  const response=await fetch('/benchmark?'+new URLSearchParams({gpu:selected}),{method:'POST',headers:{'X-PixelDial':document.querySelector('meta[name=local-token]').content}});
   if(!response.ok)throw Error(await response.text());
   const info=await response.json();
   el('device').replaceChildren(new Option('Engine default',''));
@@ -123,7 +123,7 @@ async function render(mode, crop, format, input=file, batchId=null, key=null){
  if(batchId)params.set('batch',batchId);
  if(mode==='ai'&&el('device').value)params.set('gpu',el('device').value);
  if(crop){params.set('x',x);params.set('y',y)}
- const response=await fetch('/process?'+params,{method:'POST',headers:{'X-DetailLab':document.querySelector('meta[name=local-token]').content},body:input});
+ const response=await fetch('/process?'+params,{method:'POST',headers:{'X-PixelDial':document.querySelector('meta[name=local-token]').content},body:input});
  if(!response.ok)throw Error(response.status===413?'File exceeds 24 MB.':await response.text());
  const url=URL.createObjectURL(await response.blob()); if(!batchId)outputURLs.push(url);return url;
 }
@@ -212,7 +212,7 @@ function updateBatchButtons(){
 }
 el('batchFiles').onchange=updateBatchButtons;
 async function control(action,id){
- const response=await fetch('/batch/'+action+'?'+new URLSearchParams({id:id||''}),{method:'POST',headers:{'X-DetailLab':document.querySelector('meta[name=local-token]').content}});
+ const response=await fetch('/batch/'+action+'?'+new URLSearchParams({id:id||''}),{method:'POST',headers:{'X-PixelDial':document.querySelector('meta[name=local-token]').content}});
  if(!response.ok)throw Error(await response.text());
  return action==='open'?(await response.json()).id:null;
 }
@@ -313,7 +313,7 @@ el('zipBatch').onclick=async()=>{
    entry.push(new Uint8Array(0),true);
   }
   archive.end();const link=document.createElement('a');link.href=URL.createObjectURL(new Blob(pieces,{type:'application/zip'}));
-  link.download='Detail-Lab-exports.zip';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+  link.download='PixelDial-exports.zip';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000);
   el('zipStatus').textContent=links.length+' completed image'+(links.length===1?'':'s')+' packed.';
  }catch(error){el('zipStatus').textContent=error.message}
  finally{zipping=false;el('zipBatch').disabled=false;updateBatchButtons()}

@@ -25,6 +25,10 @@ batches = {}
 batch_lock = threading.Lock()
 
 
+def valid_token():
+    return (request.headers.get("X-PixelDial") or request.headers.get("X-DetailLab")) == token
+
+
 class Cancelled(Exception):
     pass
 
@@ -41,7 +45,7 @@ def cancelled(_error):
 
 @app.post("/batch/<action>")
 def batch_control(action):
-    if request.headers.get("X-DetailLab") != token:
+    if not valid_token():
         abort(403)
     with batch_lock:
         if action == "open":
@@ -95,7 +99,7 @@ def engine_error(error):
 
 
 def requested_device():
-    device = request.args.get("gpu") or os.environ.get("DETAIL_LAB_GPU", "")
+    device = request.args.get("gpu") or os.environ.get("PIXELDIAL_GPU") or os.environ.get("DETAIL_LAB_GPU", "")
     if device and not re.fullmatch(r"[0-9]{1,2}", device):
         raise ValueError("Invalid device index.")
     return device
@@ -147,7 +151,7 @@ def upscale(image, device, event=None):
 
 @app.post("/benchmark")
 def benchmark():
-    if request.headers.get("X-DetailLab") != token:
+    if not valid_token():
         abort(403)
     try:
         device = requested_device()
@@ -194,7 +198,7 @@ def quality_page():
 
 @app.post("/quality/run/<key>")
 def run_quality(key):
-    if request.headers.get("X-DetailLab") != token:
+    if not valid_token():
         abort(403)
     if key not in SAMPLES:
         abort(404)
@@ -211,7 +215,7 @@ def run_quality(key):
 
 
 # Each editor result owns two lossless endpoints for repeatable blends.
-draft_root = tempfile.TemporaryDirectory(prefix="detail-lab-blends-")
+draft_root = tempfile.TemporaryDirectory(prefix="pixeldial-blends-")
 
 
 def draft_folder(key):
@@ -248,7 +252,7 @@ def encoded_image(image, fmt):
 
 @app.route("/blend/<key>", methods=["POST", "DELETE"])
 def blend_result(key):
-    if request.headers.get("X-DetailLab") != token:
+    if not valid_token():
         abort(403)
     folder = draft_folder(key)
     if not slot.acquire(blocking=False):
@@ -278,7 +282,7 @@ def blend_result(key):
 
 @app.post("/process")
 def process():
-    if request.headers.get("X-DetailLab") != token:
+    if not valid_token():
         abort(403)
     mode = request.args.get("mode")
     fmt = request.args.get("format", "png")
