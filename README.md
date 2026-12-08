@@ -64,7 +64,7 @@ The browser packages completed batch images locally using fflate. The quality be
 
 ### Verification
 
-Chromium end-to-end checks covered real-model inference on Linux software Vulkan, cached strength changes, transparent PNGs, a 12 MP bicubic export, batch cancellation, ZIP contents, and the original benchmark cases. Native Windows launch, full-size AI throughput, and peak VRAM on the RTX 3050 Laptop GPU still need hardware measurements.
+Chromium end-to-end checks covered real-model inference on Linux software Vulkan, cached strength changes, transparent PNGs, a 12 MP bicubic export, batch cancellation, ZIP contents, and the original benchmark cases. The [Windows smoke test](../../actions/workflows/windows-smoke.yml) checks engine installation, first launch, and a PNG export from a fresh checkout. Full-size AI throughput and peak VRAM depend on the GPU and driver.
 
 ### Credits
 

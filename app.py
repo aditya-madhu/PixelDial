@@ -105,6 +105,12 @@ def fail(message, status=400):
     return message, status, {"Content-Type": "text/plain; charset=utf-8"}
 
 
+def engine_busy():
+    message, status, headers = fail("Another image is processing. Try again shortly.", 409)
+    headers["X-PixelDial-Busy"] = "1"
+    return message, status, headers
+
+
 class EngineError(Exception):
     pass
 
@@ -156,10 +162,13 @@ def upscale(image, device, event=None, model=MODEL):
             raise EngineError("The GPU engine could not start. Check the installation.") from exc
         if proc.returncode or not dst.is_file():
             raise EngineError("The GPU engine failed. Check the selected device and Vulkan driver.")
-        with Image.open(dst) as result_image:
-            if result_image.size != (image.width * 4, image.height * 4):
-                raise EngineError("The engine returned unexpected output dimensions.")
-            output = result_image.convert("RGB")
+        try:
+            with Image.open(dst) as result_image:
+                if result_image.size != (image.width * 4, image.height * 4):
+                    raise EngineError("The engine returned unexpected output dimensions.")
+                output = result_image.convert("RGB")
+        except (OSError, ValueError) as exc:
+            raise EngineError("The GPU engine returned an unreadable image. Retry the export or check the driver.") from exc
         log = stderr.decode(errors="replace")
         devices = dict(re.findall(r"^\[(\d+) ([^\]\r\n]+)\]\s+queueC=", log, re.MULTILINE))
         if event is not None:
@@ -176,7 +185,7 @@ def benchmark():
     except ValueError:
         return fail("Invalid GPU index.")
     if not slot.acquire(blocking=False):
-        return fail("Another image is processing. Try again shortly.", 409)
+        return engine_busy()
     try:
         with Image.open(ROOT / "sample.png") as sample:
             start = time.perf_counter()
@@ -230,7 +239,7 @@ def performance():
     except ValueError:
         return fail("Invalid GPU index.")
     if not slot.acquire(blocking=False):
-        return fail("Another image is processing. Try again shortly.", 409)
+        return engine_busy()
     try:
         with Image.open(ROOT / "static" / "mountain-cabin.jpg") as sample:
             image = ImageOps.fit(sample.convert("RGB"), (side, side))
@@ -307,7 +316,7 @@ def run_quality(key):
     except ValueError:
         return fail("Invalid GPU index.")
     if not slot.acquire(blocking=False):
-        return fail("Another image is processing. Try again shortly.", 409)
+        return engine_busy()
     try:
         mode = request.args.get("model", "photo")
         if mode not in MODELS:
@@ -359,7 +368,7 @@ def blend_result(key):
         abort(403)
     folder = draft_folder(key)
     if not slot.acquire(blocking=False):
-        return fail("Another image is processing. Try again shortly.", 409)
+        return engine_busy()
     try:
         if request.method == "DELETE":
             shutil.rmtree(folder, ignore_errors=True)
@@ -407,7 +416,7 @@ def process():
         event = entry[0]
         check_cancel(event)
     if not slot.acquire(blocking=False):
-        return fail("Another image is processing. Try again shortly.", 409)
+        return engine_busy()
     try:
         device = requested_device() if mode == "ai" else ""
         with Image.open(BytesIO(request.get_data())) as source:

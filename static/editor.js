@@ -23,8 +23,9 @@ function selectFile(f){
  el('dimensions').textContent='';clearResult(); file=f; x=y=.5; loaded=false;
  el('preview').disabled=el('full').disabled=true;
  if(sourceURL)URL.revokeObjectURL(sourceURL);
- el('picker').hidden=true;
- el('source').removeAttribute('src');
+ el('picker').hidden=true;el('poster').hidden=true;el('poster').removeAttribute('src');
+ el('source').removeAttribute('src');el('compareModels').disabled=true;
+ el('filename').textContent=f?f.name:'Source image';
  el('point').textContent='Choose or drop a photo to begin.';
  if(!f){el('status').textContent='Your result will appear here.';return}
  if(f.size>24*1024*1024){el('status').textContent='File exceeds 24 MiB.';return}
@@ -114,7 +115,7 @@ el('testGpu').onclick=async()=>{
  }catch(error){el('gpuStatus').textContent=error.message}
  finally{setBusy(false)}
 };
-el('device').onchange=()=>{clearResult();el('gpuStatus').textContent='Run the check for the selected device.'};
+el('device').onchange=()=>{el('adapter').textContent='Engine ready';clearResult();el('gpuStatus').textContent='Run the check for the selected device.'};
 el('slider').oninput=e=>el('stage').style.setProperty('--split',e.target.value+'%');
 async function render(mode, crop, format, input=file, batchId=null, key=null, model=el('model').value, strength=el('strength').value){
  await releaseTask;
@@ -124,7 +125,16 @@ async function render(mode, crop, format, input=file, batchId=null, key=null, mo
  if(batchId||editorJob)params.set('batch',batchId||editorJob);
  if(mode==='ai'&&el('device').value)params.set('gpu',el('device').value);
  if(crop){params.set('x',x);params.set('y',y)}
- const response=await fetch('/process?'+params,{method:'POST',headers:{'X-PixelDial':document.querySelector('meta[name=local-token]').content},body:input});
+ let response;
+ while(true){
+  if(batchId&&currentBatch?.stopped)throw Error('Cancelled.');
+  response=await fetch('/process?'+params,{method:'POST',headers:auth(),body:input});
+  if(!batchId||response.status!==409||response.headers.get('X-PixelDial-Busy')!=='1')break;
+  await response.text();
+  el('batchStatus').textContent='Waiting for the current export to finish…';
+  await new Promise(resolve=>setTimeout(resolve,650));
+ }
+ if(batchId&&response.ok)el('batchStatus').textContent='Finishing '+input.name;
  if(!response.ok)throw Error(response.status===413?'File exceeds 24 MB.':await response.text());
  const url=URL.createObjectURL(await response.blob()); if(!batchId)outputURLs.push(url);return url;
 }
@@ -192,14 +202,15 @@ el('cancelExport').onclick=async()=>{
 };
 async function run(crop){
  if(!loaded||busy)return;
- if(!crop&&fullReady){
-  if(draft&&el('save').hidden)await settleBlend();
-  if(!el('save').hidden){el('save').click();return}
- }
- if(mixTask)await mixTask;
- setBusy(true);el('progress').hidden=false;clearResult();
+ setBusy(true);
  const mode=el('mode').value, fmt=el('format').value, start=performance.now();
  try{
+  if(!crop&&fullReady){
+   if(draft&&el('save').hidden)await settleBlend();
+   if(!el('save').hidden){el('save').click();return}
+  }
+  if(mixTask)await mixTask;
+  el('progress').hidden=false;clearResult();
   el('status').textContent=crop?'Processing selected detail…':'Processing full image…';
   await beginJob();
   const key=mode==='ai'?crypto.randomUUID().replaceAll('-',''):null;
