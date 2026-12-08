@@ -96,6 +96,17 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(len(self.c.get("/presets",headers=self.headers).json["presets"]),12)
         self.assertEqual(self.post("/presets",json={"name":"  "}).status_code,400)
 
+    def test_cancel_during_encoding_releases_cached_images(self):
+        key = "f" * 32
+        image = Image.new("RGB", (8, 8))
+        path = "/process?mode=ai&scale=2&draft=" + key
+        with patch.object(app, "export_ai", return_value=image.resize((16, 16))):
+            with patch.object(app, "encoded_image", side_effect=app.Cancelled()):
+                self.assertEqual(self.post(path, data=self.pack(image)).status_code, 409)
+            self.assertFalse(app.draft_folder(key).exists())
+            self.assertEqual(self.post(path, data=self.pack(image)).status_code, 200)
+            self.c.delete("/blend/" + key, headers=self.headers)
+
     def test_corrupt_engine_output(self):
         # A driver can return success but leave an incomplete PNG in the work directory.
         from unittest.mock import MagicMock

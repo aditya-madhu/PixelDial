@@ -417,6 +417,7 @@ def process():
         check_cancel(event)
     if not slot.acquire(blocking=False):
         return engine_busy()
+    pending_draft = None
     try:
         device = requested_device() if mode == "ai" else ""
         with Image.open(BytesIO(request.get_data())) as source:
@@ -466,6 +467,7 @@ def process():
             check_cancel(event)
             if key:
                 save_draft(key, reference, out)
+                pending_draft = folder
             if strength < 100:
                 out = Image.blend(reference, out, strength / 100)
         check_cancel(event)
@@ -473,12 +475,15 @@ def process():
             event.report("Encoding export")
         response = encoded_image(out, fmt)
         check_cancel(event)
+        pending_draft = None
         return response
     except (UnidentifiedImageError, Image.DecompressionBombError, ValueError, KeyError):
         return fail("This image or preview position could not be read.")
     except OSError:
         return fail("The image or local engine files could not be read.")
     finally:
+        if pending_draft is not None:
+            shutil.rmtree(pending_draft, ignore_errors=True)
         slot.release()
 
 
