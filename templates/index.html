@@ -19,7 +19,7 @@
 <p id="batchStatus" role="status"></p><p id="zipStatus" role="status"></p><ol id="queue"></ol></section>
 <aside><h2>Export settings</h2><fieldset id="controls"><label for="strength" class="split">AI strength <output id="strengthValue">65%</output></label>
 <input id="strength" type="range" min="0" max="100" value="65"><div class="ends"><small>Bicubic</small><small>Real-ESRGAN</small></div>
-<label for="model">AI model</label><select id="model"><option value="photo">Photo</option><option value="illustration">Illustration</option></select>
+<label for="model">AI model</label><select id="model">{% for item in library.models if item.installed %}<option value="{{item.id}}" {% if item.id == library.default %}selected{% endif %}>{{item.name}}</option>{% else %}<option value="photo">No models installed</option>{% endfor %}</select>
 <label for="scale">Scale</label><select id="scale"><option value="2" selected>2×</option><option value="4">4×</option></select>
 <label for="format">Format</label><select id="format"><option value="png">PNG</option><option value="jpeg">JPEG</option></select><small id="alphaNote">PNG preserves transparency.</small>
 <div class="size"><span>Output size</span><strong id="dimensions">—</strong></div>
@@ -28,7 +28,10 @@
 <details><summary>Export presets</summary><label for="preset">Saved presets</label><select id="preset"><option value="">Choose a preset</option></select>
 <label for="presetName">Preset name</label><input id="presetName" maxlength="60" placeholder="Transparent logo"><button id="savePreset">Save current settings</button>
 <button id="removePreset" disabled>Delete selected preset</button><small id="presetNote" role="status"></small></details>
-</fieldset><details id="gpuPanel"><summary>GPU check</summary><label for="device">Processing device</label><select id="device"><option value="">Engine default</option></select>
+</fieldset><details id="modelManager"><summary>Manage models</summary>
+<p>GPU tests use the processing device selected under GPU check.</p>
+<fieldset id="modelActions"><div id="modelCards"></div></fieldset><p id="modelNotice" role="status"></p>
+</details><script type="application/json" id="modelCatalog">{{library|tojson}}</script><details id="gpuPanel"><summary>GPU check</summary><label for="device">Processing device</label><select id="device"><option value="">Engine default</option></select>
 <button id="testGpu" {% if not ready %}disabled{% endif %}>Test my GPU</button><p id="gpuStatus" role="status">{% if ready %}Test the engine with a 32 × 32 sample.{% else %}Run Setup AI.cmd and refresh to enable AI.{% endif %}</p><label for="perfSize">Timed PNG export</label><select id="perfSize"><option value="64">64 × 64 input</option><option value="256" selected>256 × 256 input</option><option value="512">512 × 512 input</option></select>
 <button id="testPerformance" {% if not ready %}disabled{% endif %}>Benchmark export</button><p id="perfResult" role="status"></p><a id="perfDownload" hidden download="PixelDial-performance.json">Download report</a>
 </details></aside></main></body></html>

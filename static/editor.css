@@ -3,3 +3,9 @@
 @media(max-width:760px){header{gap:17px;flex-wrap:wrap;padding:12px 16px}header strong{font-size:23px}header small{display:none}nav{gap:13px}nav button,nav a{font-size:15px}main{grid-template-columns:1fr}aside{border-left:none;border-top:1px solid var(--line)}.toolbar{gap:8px}.caption small{font-size:12px}}
 
 .model-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.model-pair figure{margin:0}.model-pair img{width:100%;height:auto}.model-pair figcaption{font-weight:600}#modelPair{margin:16px 0}#presetName{width:100%;padding:8px}#perfDownload{color:var(--mint)}#presetNote{display:block;margin-top:8px}
+
+.model-card{padding:12px 0;border-bottom:1px solid #45484c}
+.model-card strong,.model-card small{display:block}
+.model-card p{margin:5px 0}
+.model-card button{margin:4px 4px 4px 0}
+#modelActions{min-width:0;border:0;padding:0}

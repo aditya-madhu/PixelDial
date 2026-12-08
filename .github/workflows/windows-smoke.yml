@@ -46,3 +46,36 @@ jobs:
           } finally {
             if (!$launcher.HasExited) { taskkill /PID $launcher.Id /T /F | Out-Null }
           }
+
+  model-manager:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test model manager in Chromium with software Vulkan
+        shell: bash
+        run: |
+          set -eu
+          python -m pip install -r requirements.txt playwright
+          sudo apt-get update -qq
+          sudo apt-get install -y mesa-vulkan-drivers
+          archive="$RUNNER_TEMP/realesrgan.zip"
+          curl -fsSL --retry 3 https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip -o "$archive"
+          echo "e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96  $archive" | sha256sum -c -
+          unzip -q "$archive" -d engine
+          mv engine/realesrgan-ncnn-vulkan engine/realesrgan-ncnn-vulkan.exe
+          chmod +x engine/realesrgan-ncnn-vulkan.exe
+          export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)"
+          export PIXELDIAL_TEST_BROWSER="$(command -v google-chrome)"
+          BROWSER=/bin/true python app.py > "$RUNNER_TEMP/server.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for attempt in {1..60}; do
+            if grep -q '^Open ' "$RUNNER_TEMP/server.log"; then break; fi
+            sleep 1
+          done
+          export PIXELDIAL_SMOKE_URL="$(awk '/^Open /{print $2;exit}' "$RUNNER_TEMP/server.log")"
+          python -u tests/model_manager_e2e.py

@@ -1,5 +1,6 @@
 
 const el=id=>document.getElementById(id);
+let library=JSON.parse(el('modelCatalog').textContent);
 let file, x=.5, y=.5, sourceURL, outputURLs=[], busy=false, loaded=false;
 let releaseTask=Promise.resolve();
 let fullReady=false, draft=null, mixedURL=null, mixTask=null, mixTimer, mixVersion=0;
@@ -95,26 +96,28 @@ el('zoom').onclick=()=>{
  el('zoom').setAttribute('aria-pressed',String(actual));el('zoom').textContent=actual?'Fit to view':'View at 100%';
 };
 function setBusy(value){
- busy=value;el('file').disabled=value;updateBatchButtons();el('controls').disabled=value;el('device').disabled=value;
+ busy=value;el('modelActions').disabled=value;el('file').disabled=value;updateBatchButtons();el('controls').disabled=value;el('device').disabled=value;
  el('testPerformance').disabled=value||!el('mode').querySelector('[value="ai"]');
  el('testGpu').disabled=value||!el('mode').querySelector('[value="ai"]');
 }
-el('testGpu').onclick=async()=>{
+async function testModel(model,status){
  if(busy)return;
- setBusy(true);el('gpuStatus').textContent='Running Real-ESRGAN on the sample…';
+ setBusy(true);status.textContent='Testing model on the selected GPU…';
  try{
   await settleBlend();
   const selected=el('device').value;
-  const response=await fetch('/benchmark?'+new URLSearchParams({gpu:selected}),{method:'POST',headers:{'X-PixelDial':document.querySelector('meta[name=local-token]').content}});
+  const response=await fetch('/benchmark?'+new URLSearchParams({gpu:selected,model}),{method:'POST',headers:auth()});
   if(!response.ok)throw Error(await response.text());
   const info=await response.json();
   el('device').replaceChildren(new Option('Engine default',''));
   for(const [index,name] of Object.entries(info.devices))el('device').add(new Option(name+' (GPU '+index+')',index));
   el('device').value=selected;
-  el('adapter').textContent=info.device;el('gpuStatus').textContent='Passed · '+info.device+' · '+info.width+' × '+info.height+' px · '+info.seconds+' s';
- }catch(error){el('gpuStatus').textContent=error.message}
+  el('adapter').textContent=info.device;
+  status.textContent='Passed · '+info.device+' · '+info.width+' × '+info.height+' px · '+info.seconds+' s';
+ }catch(error){status.textContent=error.message}
  finally{setBusy(false)}
-};
+}
+el('testGpu').onclick=()=>testModel(el('model').value,el('gpuStatus'));
 el('device').onchange=()=>{el('adapter').textContent='Engine ready';clearResult();el('gpuStatus').textContent='Run the check for the selected device.'};
 el('slider').oninput=e=>el('stage').style.setProperty('--split',e.target.value+'%');
 async function render(mode, crop, format, input=file, batchId=null, key=null, model=el('model').value, strength=el('strength').value){
@@ -324,7 +327,7 @@ for(const id of ['scale','format']){
  groups[id]=group;
 }
 function syncSettings(){
- const ai=el('mode').value==='ai';el('model').disabled=!ai;el('compareModels').disabled=!ai||!loaded;el('strength').disabled=!ai;
+ const ai=el('mode').value==='ai';el('model').disabled=!ai;el('compareModels').disabled=!ai||!loaded||!['photo','illustration'].every(id=>library.models.some(m=>m.id===id&&m.installed));el('strength').disabled=!ai;
  if(!ai){if(!el('strength').dataset.saved)el('strength').dataset.saved=el('strength').value;el('strength').value='0'}
  else if(el('strength').dataset.saved){el('strength').value=el('strength').dataset.saved;delete el('strength').dataset.saved}
  el('strengthValue').textContent=el('strength').value+'%';
@@ -413,6 +416,7 @@ el('preset').onchange=()=>{
  const name=el('preset').value;if(!name){el('removePreset').disabled=true;return}
  const value=presetMap[name];el('removePreset').disabled=false;el('presetName').value=name;
  if(!Array.from(el('mode').options).some(o=>o.value===value.mode)){el('presetNote').textContent='Install the AI engine to use this preset.';return}
+ if(value.mode==='ai'&&!library.models.some(m=>m.id===value.model&&m.installed)){el('presetNote').textContent='Install this preset’s model in Manage models first.';return}
  for(const key of ['mode','model','scale','format','strength'])el(key).value=value[key];
  delete el('strength').dataset.saved;settingsChanged();el('presetNote').textContent='Applied '+name;
 };
@@ -421,3 +425,56 @@ el('removePreset').onclick=async()=>{
  catch(e){el('presetNote').textContent=e.message}
 };
 presets().catch(e=>{el('presetNote').textContent=e.message});
+
+function showModelCards(){
+ const cards=el('modelCards');
+ cards.replaceChildren();
+ for(const m of library.models){
+  const card=document.createElement('section');
+  card.className='model-card';card.dataset.model=m.id;
+  const title=document.createElement('strong'),details=document.createElement('small');
+  title.textContent=m.name;
+  const state=m.installed?(library.default===m.id?'Installed · Default':'Installed'):'Available';
+  details.textContent=state+' · 4× native · '+(m.size/1e6).toFixed(2)+' MB';
+  const description=document.createElement('p');description.textContent=m.description;
+  card.append(title,details,description);
+  const result=document.createElement('small');result.setAttribute('role','status');
+  const addButton=(label,action)=>{
+   const button=document.createElement('button');button.type='button';button.textContent=label;
+   button.onclick=action;card.append(button);
+  };
+  if(m.installed){
+   addButton('Test on my GPU',()=>testModel(m.id,result));
+   if(m.id!==library.default)addButton('Set as default',()=>changeModel(m,'default'));
+  }else if(library.engine&&m.downloadable){
+   addButton('Download model',()=>changeModel(m,'download'));
+  }else{
+   result.textContent='Run Setup AI.cmd and refresh.';
+  }
+  card.append(result);cards.append(card);
+ }
+}
+async function changeModel(model,action){
+ if(busy)return;
+ setBusy(true);
+ const note=el('modelNotice');
+ note.textContent=action==='download'?'Downloading '+model.name+'…':'Saving default…';
+ try{
+  const response=await fetch('/models/'+model.id+'/'+action,{method:'POST',headers:auth()});
+  if(!response.ok)throw Error(await response.text());
+  library=await response.json();
+  const select=el('model'),previous=select.value;
+  select.replaceChildren(...library.models.filter(m=>m.installed).map(m=>new Option(m.name,m.id)));
+  select.value=action==='default'?library.default:previous;
+  if(!select.value)select.value=library.default;
+  if(library.default&&!el('mode').querySelector('[value="ai"]')){
+   el('mode').add(new Option('Real-ESRGAN · GPU','ai'),0);
+   el('mode').value='ai';
+  }
+  if(previous!==select.value||action==='default')settingsChanged();else syncSettings();
+  showModelCards();
+  note.textContent=action==='download'?model.name+' installed.':model.name+' is your default model.';
+ }catch(error){note.textContent=error.message}
+ finally{setBusy(false)}
+}
+showModelCards();

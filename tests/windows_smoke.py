@@ -23,3 +23,19 @@ with urlopen(request, timeout=30) as response:
 with urlopen(url + "/static/example.json", timeout=15) as response:
     assert len(json.load(response)) == 4
 print("Windows launcher, engine setup, HTTP editor, PNG export and benchmark assets passed.")
+
+def manage(path, method="POST"):
+    request = Request(url + path, headers={"X-PixelDial": token}, method=method)
+    with urlopen(request, timeout=120) as response:
+        return json.load(response)
+
+library = manage("/models", "GET")
+assert library["default"] == "photo"
+assert {m["id"] for m in library["models"] if m["installed"]} == {"photo", "illustration", "animation"}
+for key in ("general", "gentle"):
+    library = manage(f"/models/{key}/download")
+    assert next(m for m in library["models"] if m["id"] == key)["installed"]
+    assert manage(f"/models/{key}/default")["default"] == key
+    assert manage("/models", "GET")["default"] == key
+assert manage("/models/photo/default")["default"] == "photo"
+print("Windows model discovery, verified network downloads and saved defaults passed.")

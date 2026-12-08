@@ -1,6 +1,7 @@
 from io import BytesIO
 from pathlib import Path
 import os
+import http.client
 import json
 import platform
 import re
@@ -14,6 +15,7 @@ import tempfile
 import threading
 import webbrowser
 
+import model_library
 from quality import SAMPLES, measure
 
 from flask import Flask, abort, render_template, request, send_file
@@ -21,7 +23,7 @@ from PIL import Image, ImageFilter, ImageOps, UnidentifiedImageError
 
 ROOT = Path(__file__).resolve().parent
 MODEL = "realesrgan-x4plus"
-MODELS = {"photo": MODEL, "illustration": "realesrgan-x4plus-anime"}
+MODELS = {key: item.stem for key, item in model_library.CATALOG.items()}
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 24 * 1024 * 1024
 token = secrets.token_urlsafe(32)
@@ -85,10 +87,70 @@ def batch_control(action):
     return "", 204
 
 
+def engines():
+    return sorted((ROOT / "engine").rglob("realesrgan-ncnn-vulkan.exe"))
+
+
 def engine_path(model=MODEL):
-    for exe in (ROOT / "engine").rglob("realesrgan-ncnn-vulkan.exe"):
-        if all((exe.parent / "models" / (model + ext)).is_file() for ext in (".param", ".bin")):
-            return exe
+    spec = next(item for item in model_library.CATALOG.values() if item.stem == model)
+    return next((exe for exe in engines() if model_library.installed(exe.parent / "models", spec)), None)
+
+
+def model_state():
+    rows = [dict(id=key, name=m.name, description=m.description, installed=bool(engine_path(m.stem)),
+                 downloadable=bool(m.weights_hash), size=sum(m.sizes))
+            for key, m in model_library.CATALOG.items()]
+    available = [row["id"] for row in rows if row["installed"]]
+    default = available[0] if available else None
+    try:
+        saved = default_file.read_text(encoding="utf-8").strip()
+        if saved in available:
+            default = saved
+    except (OSError, UnicodeError):
+        pass
+    return dict(models=rows, default=default, engine=bool(engines()))
+
+
+default_file = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "PixelDial" / "default-model.txt"
+
+
+@app.get("/models")
+def list_models():
+    if not valid_token():
+        abort(403)
+    return model_state()
+
+
+@app.post("/models/<key>/<action>")
+def manage_model(key, action):
+    if not valid_token():
+        abort(403)
+    if key not in MODELS or action not in ("download", "default"):
+        abort(404)
+    if not slot.acquire(blocking=False):
+        return engine_busy()
+    try:
+        if action == "download":
+            if not engine_path(MODELS[key]):
+                binaries = engines()
+                if not binaries:
+                    return fail("Run Setup AI.cmd to install the Vulkan engine first.", 409)
+                model_library.download(binaries[0].parent / "models", model_library.CATALOG[key])
+        else:
+            if not engine_path(MODELS[key]):
+                return fail("Install this model before choosing it as the default.", 409)
+            default_file.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=default_file.parent) as tmp:
+                staged = Path(tmp) / "default"
+                staged.write_text(key, encoding="utf-8")
+                os.replace(staged, default_file)
+        return model_state()
+    except ValueError as exc:
+        return fail(str(exc), 400)
+    except (OSError, EOFError, http.client.HTTPException):
+        return fail("Could not download or save the model settings. Check the connection and folder permissions, then retry.", 503)
+    finally:
+        slot.release()
 
 
 @app.before_request
@@ -99,7 +161,8 @@ def local_only():
 
 @app.get("/")
 def home():
-    return render_template("index.html", token=token, ready=bool(engine_path()))
+    state = model_state()
+    return render_template("index.html", token=token, ready=bool(state["default"]), library=state)
 
 
 def fail(message, status=400):
@@ -190,12 +253,15 @@ def benchmark():
     try:
         with Image.open(ROOT / "sample.png") as sample:
             start = time.perf_counter()
-            output, devices = upscale(sample, device)
+            key = request.args.get("model", "photo")
+            if key not in MODELS:
+                return fail("Unknown model.")
+            output, devices = upscale(sample, device, model=MODELS[key])
             seconds = round(time.perf_counter() - start, 2)
         name = devices.get(device)
         if not device and len(devices) == 1:
             name = next(iter(devices.values()))
-        return dict(device=name or ("GPU " + device if device else "Engine default (adapter unconfirmed)"),
+        return dict(model=key, device=name or ("GPU " + device if device else "Engine default (adapter unconfirmed)"),
                     devices=devices, seconds=seconds, width=output.width, height=output.height)
     finally:
         slot.release()
@@ -230,7 +296,7 @@ def export_ai(image, device, scale, event, block=768, overlap=32, model=MODEL):
 def performance():
     if not valid_token():
         abort(403)
-    model = request.args.get("model", "photo")
+    model = request.args.get("model") or model_state()["default"] or "photo"
     side = request.args.get("size", type=int)
     scale = request.args.get("scale", type=int)
     if model not in MODELS or side not in (64, 256, 512) or scale not in (2, 4):
@@ -291,7 +357,7 @@ def presets():
                     db.execute("DELETE FROM presets WHERE name=?", (name,))
                 else:
                     settings = {k: body.get(k) for k in ("mode", "model", "scale", "format", "strength")}
-                    if (settings["mode"] not in ("ai", "bicubic") or settings["model"] not in ("photo", "illustration")
+                    if (settings["mode"] not in ("ai", "bicubic") or settings["model"] not in MODELS
                             or settings["scale"] not in ("2", "4") or settings["format"] not in ("jpeg", "png")
                             or type(settings["strength"]) is not int or not 0 <= settings["strength"] <= 100):
                         return fail("Invalid export settings.")
@@ -303,7 +369,7 @@ def presets():
 
 @app.get("/quality")
 def quality_page():
-    return render_template("quality.html", token=token, samples=SAMPLES, ready=bool(engine_path()))
+    return render_template("quality.html", token=token, samples=SAMPLES, ready=bool(engine_path() and engine_path(MODELS["illustration"])))
 
 
 @app.post("/quality/run/<key>")
@@ -401,7 +467,7 @@ def process():
     fmt = request.args.get("format", "png")
     if mode not in ("ai", "bicubic") or fmt not in ("png", "jpeg"):
         return fail("Unknown processing option.")
-    model = request.args.get("model", "photo")
+    model = request.args.get("model") or model_state()["default"] or "photo"
     if model not in MODELS:
         return fail("Unknown model.")
     scale = request.args.get("scale", "4")

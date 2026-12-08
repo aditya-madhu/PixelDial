@@ -81,3 +81,9 @@ In **Export presets**, name the current method, model, scale, format, and streng
 Single-image processing now supports cancellation. During tiled 2× AI exports the progress bar counts completed tiles and the status identifies the current tile. During a single engine invocation or PNG/JPEG encoding, the app displays the current stage. Cancellation stops active inference and is checked between CPU stages.
 
 Under **GPU check → Benchmark export**, choose a 64, 256, or 512 pixel square input and run the selected model and scale. The report records the operating system, adapter when identified, dimensions, elapsed restoration and PNG encoding/verification time, and completion status. Download the JSON to compare runs on the same hardware. Native RTX 3050 measurements require a run on that laptop.
+
+### Manage models
+
+Open **Manage models** in the editor sidebar. Setup AI installs Photo, Illustration, and Animation. The manager also offers General v3 and General v3 · weak denoise, approximately 2.44 MB each. Both are native 4× NCNN models from the [Upscayl model collection](https://github.com/upscayl/custom-models/tree/4b6d2cfa59c7442af115dfc6e50fd8d7d40b96ef). Downloads are checked against pinned SHA-256 digests before installation. Installed models work offline.
+
+Choose a processing device under **GPU check**, then click **Test on my GPU** on any installed model. Each test processes the same 32 × 32 sample and checks for a 128 × 128 output. Use **Set as default** to select a model for the editor and batch exports and remember it for the next launch. Changing the AI model dropdown for one export leaves that preference intact. For an existing installation, extract the update into the same PixelDial folder with the app closed to keep the installed engine and models.
