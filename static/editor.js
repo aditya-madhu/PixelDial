@@ -13,7 +13,7 @@ function resetBlend(){
 }
 function auth(){return {'X-PixelDial':document.querySelector('meta[name=local-token]').content}}
 function clearResult(){
- fullReady=false;resetBlend();el('poster').hidden=!loaded;el('save').hidden=true;el('zoom').disabled=true;
+ el('modelPair').hidden=true;fullReady=false;resetBlend();el('poster').hidden=!loaded;el('save').hidden=true;el('zoom').disabled=true;
  el('stage').classList.remove('comparing');
  el('result').hidden=true;
  outputURLs.forEach(url=>URL.revokeObjectURL(url)); outputURLs=[];
@@ -33,7 +33,7 @@ function selectFile(f){
  el('picker').hidden=false; el('status').textContent='Ready to process.';
  
 }
-el('source').onload=()=>{loaded=true;showSize();drawCrop();el('preview').disabled=el('full').disabled=false};
+el('source').onload=()=>{loaded=true;syncSettings();showSize();drawCrop();el('preview').disabled=el('full').disabled=false};
 el('source').onerror=()=>{el('poster').hidden=true;if(!el('source').hasAttribute('src'))return;loaded=false;el('picker').hidden=true;el('status').textContent='Choose a readable JPG, PNG or WebP.'};
 el('file').onchange=e=>selectFile(e.target.files[0]);
 window.ondragover=e=>e.preventDefault();
@@ -95,6 +95,7 @@ el('zoom').onclick=()=>{
 };
 function setBusy(value){
  busy=value;el('file').disabled=value;updateBatchButtons();el('controls').disabled=value;el('device').disabled=value;
+ el('testPerformance').disabled=value||!el('mode').querySelector('[value="ai"]');
  el('testGpu').disabled=value||!el('mode').querySelector('[value="ai"]');
 }
 el('testGpu').onclick=async()=>{
@@ -115,12 +116,12 @@ el('testGpu').onclick=async()=>{
 };
 el('device').onchange=()=>{clearResult();el('gpuStatus').textContent='Run the check for the selected device.'};
 el('slider').oninput=e=>el('stage').style.setProperty('--split',e.target.value+'%');
-async function render(mode, crop, format, input=file, batchId=null, key=null){
+async function render(mode, crop, format, input=file, batchId=null, key=null, model=el('model').value, strength=el('strength').value){
  await releaseTask;
  const params=new URLSearchParams({mode,format,scale:el('scale').value});
- if(mode==='ai')params.set('strength',el('strength').value);
+ if(mode==='ai'){params.set('model',model);params.set('strength',strength)}
  if(key)params.set('draft',key);
- if(batchId)params.set('batch',batchId);
+ if(batchId||editorJob)params.set('batch',batchId||editorJob);
  if(mode==='ai'&&el('device').value)params.set('gpu',el('device').value);
  if(crop){params.set('x',x);params.set('y',y)}
  const response=await fetch('/process?'+params,{method:'POST',headers:{'X-PixelDial':document.querySelector('meta[name=local-token]').content},body:input});
@@ -160,6 +161,35 @@ el('strength').oninput=()=>{
  el('strengthValue').textContent=el('strength').value+'%';
  if(draft){mixVersion++;el('save').hidden=true;clearTimeout(mixTimer);mixTimer=setTimeout(updateBlend,100)}
 };
+let editorJob=null, stopRequested=false, timer=null;
+async function beginJob(){
+ stopRequested=false;
+ el('cancelExport').hidden=false;el('cancelExport').disabled=false;
+ editorJob=await control('open');
+ if(stopRequested)await control('cancel',editorJob);
+ const id=editorJob;
+ async function poll(){
+  try{
+   const r=await fetch('/batch/progress?'+new URLSearchParams({id}),{method:'POST',headers:auth()});
+   if(r.ok&&editorJob===id){
+    const state=await r.json();if(editorJob!==id)return;
+    if(!stopRequested)el('status').textContent=state.stage;
+    if(state.total){el('progress').max=state.total;el('progress').value=state.done}
+    else el('progress').removeAttribute('value');
+   }
+  }catch{}finally{if(editorJob===id)timer=setTimeout(poll,450)}
+ }
+ poll();
+}
+async function finishJob(){
+ const id=editorJob;editorJob=null;clearTimeout(timer);el('cancelExport').hidden=true;
+ el('progress').removeAttribute('value');
+ if(id)try{await control('close',id)}catch{}
+}
+el('cancelExport').onclick=async()=>{
+ stopRequested=true;el('cancelExport').disabled=true;el('status').textContent='Cancelling…';
+ try{if(editorJob)await control('cancel',editorJob)}catch(e){el('status').textContent=e.message}
+};
 async function run(crop){
  if(!loaded||busy)return;
  if(!crop&&fullReady){
@@ -171,6 +201,7 @@ async function run(crop){
  const mode=el('mode').value, fmt=el('format').value, start=performance.now();
  try{
   el('status').textContent=crop?'Processing selected detail…':'Processing full image…';
+  await beginJob();
   const key=mode==='ai'?crypto.randomUUID().replaceAll('-',''):null;
   const url=await render(mode,crop,fmt,file,null,key);
   draft=key;el('after').src=url;await el('after').decode();
@@ -181,6 +212,7 @@ async function run(crop){
    comparisonReady=true;
   }catch(err){comparisonError=' · Comparison unavailable: '+err.message}}
 
+  if(stopRequested)throw Error('Cancelled.');
   el('stage').classList.toggle('comparing',comparisonReady);
   el('blendTag').textContent='AI blend · '+el('strength').value+'%';
   el('comparison').hidden=el('before').hidden=!comparisonReady;
@@ -189,7 +221,7 @@ async function run(crop){
   el('result').hidden=false;el('poster').hidden=true;el('save').hidden=false;el('zoom').disabled=false;
   fullReady=!crop;if(fullReady)el('save').click();
  }catch(err){clearResult();el('status').textContent=err.message}
- finally{setBusy(false);el('progress').hidden=true}
+ finally{await finishJob();setBusy(false);el('progress').hidden=true}
 }
 function showSize(){
  const scale=Number(el('scale').value);
@@ -201,7 +233,7 @@ function settingsChanged(){
  clearResult();showSize();syncSettings();
  if(loaded)el('status').textContent='Settings updated. Preview a detail or export the image.';
 }
-el('scale').onchange=el('format').onchange=el('mode').onchange=settingsChanged;
+el('model').onchange=el('scale').onchange=el('format').onchange=el('mode').onchange=settingsChanged;
 el('qualityLink').onfocus=el('qualityLink').onpointerdown=()=>{el('qualityLink').href='/quality?'+new URLSearchParams({gpu:el('device').value})};
 const batchUrls=[];
 let currentBatch=null;
@@ -281,7 +313,7 @@ for(const id of ['scale','format']){
  groups[id]=group;
 }
 function syncSettings(){
- const ai=el('mode').value==='ai';el('strength').disabled=!ai;
+ const ai=el('mode').value==='ai';el('model').disabled=!ai;el('compareModels').disabled=!ai||!loaded;el('strength').disabled=!ai;
  if(!ai){if(!el('strength').dataset.saved)el('strength').dataset.saved=el('strength').value;el('strength').value='0'}
  else if(el('strength').dataset.saved){el('strength').value=el('strength').dataset.saved;delete el('strength').dataset.saved}
  el('strengthValue').textContent=el('strength').value+'%';
@@ -322,3 +354,59 @@ el('zipBatch').onclick=async()=>{
 fetch('/static/mountain-cabin.jpg').then(r=>r.blob()).then(blob=>{
  if(!file&&!busy)selectFile(new File([blob],'Mountain cabin.jpg',{type:'image/jpeg'}));
 }).catch(()=>{el('status').textContent='Open a photo to start.'});
+
+el('compareModels').onclick=async()=>{
+ if(busy||!loaded)return;
+ setBusy(true);el('progress').hidden=false;
+ try{
+  await settleBlend();clearResult();await beginJob();
+  for(const [model,target] of [['photo','photoDetail'],['illustration','artDetail']]){
+   el(target).src=await render('ai',true,'png',file,null,null,model,100);await el(target).decode();
+  }
+  if(stopRequested)throw Error('Cancelled.');
+  el('modelPair').hidden=false;el('status').textContent='Same crop · both models at 100% AI strength';
+ }catch(error){el('status').textContent=error.message}
+ finally{await finishJob();setBusy(false);el('progress').hidden=true}
+};
+let perfUrl=null;
+el('testPerformance').onclick=async()=>{
+ if(busy)return;
+ setBusy(true);el('perfDownload').hidden=true;el('perfResult').textContent='Restoring, encoding and checking sample…';
+ try{
+  await settleBlend();
+  const params=new URLSearchParams({model:el('model').value,gpu:el('device').value,scale:el('scale').value,size:el('perfSize').value});
+  const r=await fetch('/performance?'+params,{method:'POST',headers:auth()});if(!r.ok)throw Error(await r.text());
+  const report=await r.json();
+  el('perfResult').textContent=(report.completed?'Completed':'Failed')+' · '+report.adapter+' · '+report.input.join(' × ')+' → '+(report.output?.join(' × ')||'—')+' · '+report.seconds+' s'+(report.error?' · '+report.error:'');
+  if(perfUrl)URL.revokeObjectURL(perfUrl);
+  perfUrl=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+  el('perfDownload').href=perfUrl;el('perfDownload').hidden=false;
+ }catch(error){el('perfResult').textContent=error.message}finally{setBusy(false)}
+};
+let presetMap={};
+async function presets(method='GET',body=null,selected=''){
+ const r=await fetch('/presets',{method,headers:{...auth(),'Content-Type':'application/json'},body:body?JSON.stringify(body):null});
+ if(!r.ok)throw Error(await r.text());
+ presetMap=(await r.json()).presets;el('preset').replaceChildren(new Option('Choose a preset',''));
+ for(const name of Object.keys(presetMap).sort())el('preset').add(new Option(name,name));
+ el('preset').value=selected;el('removePreset').disabled=!selected;
+}
+el('savePreset').onclick=async()=>{
+ const name=el('presetName').value.trim();
+ try{
+  await presets('POST',{name,mode:el('mode').value,model:el('model').value,scale:el('scale').value,format:el('format').value,strength:Number(el('strength').value)},name);
+  el('presetNote').textContent='Saved '+name;
+ }catch(e){el('presetNote').textContent=e.message}
+};
+el('preset').onchange=()=>{
+ const name=el('preset').value;if(!name){el('removePreset').disabled=true;return}
+ const value=presetMap[name];el('removePreset').disabled=false;el('presetName').value=name;
+ if(!Array.from(el('mode').options).some(o=>o.value===value.mode)){el('presetNote').textContent='Install the AI engine to use this preset.';return}
+ for(const key of ['mode','model','scale','format','strength'])el(key).value=value[key];
+ delete el('strength').dataset.saved;settingsChanged();el('presetNote').textContent='Applied '+name;
+};
+el('removePreset').onclick=async()=>{
+ try{await presets('DELETE',{name:el('preset').value});el('presetName').value='';el('presetNote').textContent='Preset removed.'}
+ catch(e){el('presetNote').textContent=e.message}
+};
+presets().catch(e=>{el('presetNote').textContent=e.message});

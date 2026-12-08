@@ -10,7 +10,7 @@
 
 1. Download the repository using **Code → Download ZIP** and extract it to a writable folder.
 2. Install 64-bit **Python 3.11 or 3.12** with the Windows Python launcher.
-3. Double-click **Setup AI.cmd** to download the upstream Real-ESRGAN Vulkan engine and model. For CPU-only bicubic resizing, skip this step.
+3. Double-click **Setup AI.cmd** to download the upstream Real-ESRGAN Vulkan engine and models. For CPU-only bicubic resizing, skip this step.
 4. Double-click **Start.cmd**. On first launch it installs the Python dependencies, then opens the editor in your browser. Close the console window to stop the app.
 
 **First export:** Open the bundled cabin photo, set the scale to **2×**, drag the detail box over the roof, and choose **Preview detail**. Inspect the shingles at **100%**, adjust **AI strength**, then choose **Export image**.
@@ -27,7 +27,7 @@
 
 ## Quality benchmark
 
-The **Benchmark** tab shows three recorded comparisons and can rerun them on your device. Each test starts with a 128 × 128 reference, reduces it to 32 × 32 with bicubic filtering, and measures how closely each method reconstructs the original.
+The **Benchmark** tab shows four recorded comparisons and can rerun them on your device. Each test starts with a 128 × 128 reference, reduces it to 32 × 32 with bicubic filtering, and measures how closely each method reconstructs the original.
 
 | Reference | Bicubic 4× | Real-ESRGAN 4× |
 | :---: | :---: | :---: |
@@ -35,13 +35,14 @@ The **Benchmark** tab shows three recorded comparisons and can rerun them on you
 
 **Recorded structural similarity (SSIM)** · Higher values indicate closer structural agreement.
 
-| Reference crop | Bicubic | Real-ESRGAN |
-| --- | ---: | ---: |
-| Portrait | **0.80259** | 0.73106 |
-| Rocket launch | **0.85457** | 0.81841 |
-| Fine lettering | 0.70688 | **0.80387** |
+| Reference crop | Bicubic | Photo | Illustration |
+| --- | ---: | ---: | ---: |
+| Portrait | 0.80259 | 0.73106 | 0.64973 |
+| Rocket launch | 0.85457 | 0.81841 | 0.81432 |
+| Fine lettering | 0.70688 | 0.80387 | 0.83882 |
+| Line art | 0.65103 | 0.83353 | 0.83405 |
 
-On the lettering chart, AI scored higher on SSIM while bicubic scored higher on PSNR (18.44 vs. 17.45 dB). The benchmark includes both metrics, aligned crops, and elapsed processing times so you can inspect that trade-off. The recorded timings come from Linux software Vulkan and include engine startup.
+On the lettering chart, the Photo model scored higher on SSIM while bicubic scored higher on PSNR (18.44 vs. 17.45 dB). The benchmark includes both metrics, aligned crops, and elapsed processing times so you can inspect that trade-off. The recorded timings come from Linux software Vulkan and include engine startup.
 
 ## Export limits
 
@@ -63,10 +64,20 @@ The browser packages completed batch images locally using fflate. The quality be
 
 ### Verification
 
-Chromium end-to-end checks covered real-model inference on Linux software Vulkan, cached strength changes, transparent PNGs, a 12 MP bicubic export, batch cancellation, ZIP contents, and the three benchmark cases. Native Windows launch, full-size AI throughput, and peak VRAM on the RTX 3050 Laptop GPU still need hardware measurements.
+Chromium end-to-end checks covered real-model inference on Linux software Vulkan, cached strength changes, transparent PNGs, a 12 MP bicubic export, batch cancellation, ZIP contents, and the original benchmark cases. Native Windows launch, full-size AI throughput, and peak VRAM on the RTX 3050 Laptop GPU still need hardware measurements.
 
 ### Credits
 
 - [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) supplies the pretrained model and Vulkan engine. The setup script downloads the [upstream release](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0).
 - The portrait and rocket crops use NASA and SpaceX images distributed with scikit-image 0.25.2. The lettering chart was created for this benchmark. [Image provenance](https://scikit-image.org/docs/stable/api/skimage.data.html)
 - The bundled cabin is a generated sample image. ZIP packaging uses fflate. [Bundled license](static/vendor/fflate-LICENSE.txt)
+
+## Models, presets, and export diagnostics
+
+Choose **Photo** for the general Real-ESRGAN x4plus model or **Illustration** for x4plus-anime. The Windows engine package includes both. **Compare models on this detail** runs each model at full strength on the same selected crop. The quality benchmark shows both models alongside the reference and bicubic for all four crops.
+
+In **Export presets**, name the current method, model, scale, format, and strength, then save. Selecting a saved name restores it for the editor and batch queue. Saving an existing name updates it. Presets persist across launches in the local user's PixelDial settings directory.
+
+Single-image processing now supports cancellation. During tiled 2× AI exports the progress bar counts completed tiles and the status identifies the current tile. During a single engine invocation or PNG/JPEG encoding, the app displays the current stage. Cancellation stops active inference and is checked between CPU stages.
+
+Under **GPU check → Benchmark export**, choose a 64, 256, or 512 pixel square input and run the selected model and scale. The report records the operating system, adapter when identified, dimensions, elapsed restoration and PNG encoding/verification time, and completion status. Download the JSON to compare runs on the same hardware. Native RTX 3050 measurements require a run on that laptop.

@@ -1,8 +1,11 @@
 from io import BytesIO
 from pathlib import Path
 import os
+import json
+import platform
 import re
 import shutil
+import sqlite3
 import secrets
 import time
 import subprocess
@@ -17,6 +20,7 @@ from PIL import Image, ImageFilter, ImageOps, UnidentifiedImageError
 
 ROOT = Path(__file__).resolve().parent
 MODEL = "realesrgan-x4plus"
+MODELS = {"photo": MODEL, "illustration": "realesrgan-x4plus-anime"}
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 24 * 1024 * 1024
 token = secrets.token_urlsafe(32)
@@ -27,6 +31,16 @@ batch_lock = threading.Lock()
 
 def valid_token():
     return (request.headers.get("X-PixelDial") or request.headers.get("X-DetailLab")) == token
+
+
+class ExportJob(threading.Event):
+    def __init__(self):
+        super().__init__()
+        self.progress = {"stage": "Preparing image", "done": 0, "total": 0}
+        self.devices = {}
+
+    def report(self, stage, done=0, total=0):
+        self.progress = dict(stage=stage, done=done, total=total)
 
 
 class Cancelled(Exception):
@@ -54,11 +68,13 @@ def batch_control(action):
                 if now - started > 86400:
                     del batches[key]
             key = secrets.token_urlsafe(20)
-            batches[key] = (threading.Event(), now)
+            batches[key] = (ExportJob(), now)
             return dict(id=key)
         key = request.args.get("id")
         if key not in batches:
             return fail("Batch has expired.", 404)
+        if action == "progress":
+            return batches[key][0].progress
         if action == "cancel":
             batches[key][0].set()
         elif action == "close":
@@ -68,9 +84,9 @@ def batch_control(action):
     return "", 204
 
 
-def engine_path():
+def engine_path(model=MODEL):
     for exe in (ROOT / "engine").rglob("realesrgan-ncnn-vulkan.exe"):
-        if all((exe.parent / "models" / (MODEL + ext)).is_file() for ext in (".param", ".bin")):
+        if all((exe.parent / "models" / (model + ext)).is_file() for ext in (".param", ".bin")):
             return exe
 
 
@@ -105,16 +121,16 @@ def requested_device():
     return device
 
 
-def upscale(image, device, event=None):
+def upscale(image, device, event=None, model=MODEL):
     check_cancel(event)
-    exe = engine_path()
+    exe = engine_path(model)
     if not exe:
-        raise EngineError("Install the Windows engine using Setup AI.cmd and reload.")
+        raise EngineError(f"Engine or model {model} is missing. Run Setup AI.cmd and reload.")
     with tempfile.TemporaryDirectory() as tmp:
         src, dst = Path(tmp) / "input.png", Path(tmp) / "output.png"
         image.save(src)
         command = [str(exe), "-i", str(src), "-o", str(dst), "-m", "models",
-                   "-n", MODEL, "-s", "4", "-t", "128"]
+                   "-n", model, "-s", "4", "-t", "128"]
         if device:
             command.extend(["-g", device])
         try:
@@ -146,6 +162,8 @@ def upscale(image, device, event=None):
             output = result_image.convert("RGB")
         log = stderr.decode(errors="replace")
         devices = dict(re.findall(r"^\[(\d+) ([^\]\r\n]+)\]\s+queueC=", log, re.MULTILINE))
+        if event is not None:
+            event.devices = devices
         return output, devices
 
 
@@ -173,22 +191,104 @@ def benchmark():
         slot.release()
 
 
-def export_ai(image, device, scale, event, block=768, overlap=32):
+def export_ai(image, device, scale, event, block=768, overlap=32, model=MODEL):
     if scale == 4:
-        return upscale(image, device, event)[0]
+        if event is not None:
+            event.report("Upscaling image")
+        return upscale(image, device, event, model)[0]
     # Downsample each padded 4x result before assembling the 2x canvas.
     output = Image.new("RGB", (image.width * 2, image.height * 2))
+    total = ((image.width + block - 1) // block) * ((image.height + block - 1) // block)
+    done = 0
     for y in range(0, image.height, block):
         for x in range(0, image.width, block):
             right, bottom = min(x + block, image.width), min(y + block, image.height)
             left, top = max(0, x - overlap), max(0, y - overlap)
             tile = image.crop((left, top, min(image.width, right + overlap), min(image.height, bottom + overlap)))
-            full, _ = upscale(tile, device, event)
+            if event is not None:
+                event.report(f"Processing tile {done + 1} of {total}", done, total)
+            full, _ = upscale(tile, device, event, model)
             small = full.resize((tile.width * 2, tile.height * 2), Image.Resampling.LANCZOS)
             full.close()
             core = small.crop(((x-left)*2, (y-top)*2, (right-left)*2, (bottom-top)*2))
             output.paste(core, (x*2, y*2))
+            done += 1
     return output
+
+
+@app.post("/performance")
+def performance():
+    if not valid_token():
+        abort(403)
+    model = request.args.get("model", "photo")
+    side = request.args.get("size", type=int)
+    scale = request.args.get("scale", type=int)
+    if model not in MODELS or side not in (64, 256, 512) or scale not in (2, 4):
+        return fail("Invalid benchmark settings.")
+    try:
+        device = requested_device()
+    except ValueError:
+        return fail("Invalid GPU index.")
+    if not slot.acquire(blocking=False):
+        return fail("Another image is processing. Try again shortly.", 409)
+    try:
+        with Image.open(ROOT / "static" / "mountain-cabin.jpg") as sample:
+            image = ImageOps.fit(sample.convert("RGB"), (side, side))
+        job = ExportJob()
+        start = time.perf_counter()
+        report = dict(system=platform.platform(), model=model, scale=scale,
+                      input=[side, side], requested_device=device or "auto")
+        try:
+            restored = export_ai(image, device, scale, job, model=MODELS[model])
+            data = BytesIO()
+            restored.save(data, "PNG")
+            data.seek(0)
+            with Image.open(data) as check:
+                check.load()
+                if check.size != (side * scale, side * scale):
+                    raise EngineError("Export dimension check failed.")
+            report.update(completed=True, output=list(restored.size), png_bytes=data.getbuffer().nbytes)
+        except (EngineError, OSError) as exc:
+            report.update(completed=False, error=str(exc))
+        report["seconds"] = round(time.perf_counter() - start, 3)
+        report["adapter"] = job.devices.get(device) or (
+            next(iter(job.devices.values())) if len(job.devices) == 1 else "Unconfirmed")
+        return report
+    finally:
+        slot.release()
+
+
+preset_file = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "PixelDial" / "presets.sqlite3"
+
+
+@app.route("/presets", methods=["GET", "POST", "DELETE"])
+def presets():
+    if not valid_token():
+        abort(403)
+    try:
+        preset_file.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(preset_file, timeout=5) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS presets (name TEXT PRIMARY KEY, settings TEXT NOT NULL)")
+            if request.method != "GET":
+                body = request.get_json(silent=True)
+                if not isinstance(body, dict):
+                    return fail("Invalid preset.")
+                name = body.get("name")
+                if not isinstance(name, str) or not 1 <= len(name.strip()) <= 60:
+                    return fail("Choose a preset name of 1–60 characters.")
+                name = name.strip()
+                if request.method == "DELETE":
+                    db.execute("DELETE FROM presets WHERE name=?", (name,))
+                else:
+                    settings = {k: body.get(k) for k in ("mode", "model", "scale", "format", "strength")}
+                    if (settings["mode"] not in ("ai", "bicubic") or settings["model"] not in ("photo", "illustration")
+                            or settings["scale"] not in ("2", "4") or settings["format"] not in ("jpeg", "png")
+                            or type(settings["strength"]) is not int or not 0 <= settings["strength"] <= 100):
+                        return fail("Invalid export settings.")
+                    db.execute("INSERT OR REPLACE INTO presets VALUES (?, ?)", (name, json.dumps(settings)))
+            return {"presets": {name: json.loads(value) for name, value in db.execute("SELECT * FROM presets")}}
+    except (OSError, sqlite3.Error, ValueError):
+        return fail("Could not read or save the local presets file.", 500)
 
 
 @app.get("/quality")
@@ -209,7 +309,10 @@ def run_quality(key):
     if not slot.acquire(blocking=False):
         return fail("Another image is processing. Try again shortly.", 409)
     try:
-        return measure(key, device, upscale)
+        mode = request.args.get("model", "photo")
+        if mode not in MODELS:
+            return fail("Unknown model.")
+        return measure(key, device, lambda image, gpu: upscale(image, gpu, model=MODELS[mode]))
     finally:
         slot.release()
 
@@ -288,6 +391,9 @@ def process():
     fmt = request.args.get("format", "png")
     if mode not in ("ai", "bicubic") or fmt not in ("png", "jpeg"):
         return fail("Unknown processing option.")
+    model = request.args.get("model", "photo")
+    if model not in MODELS:
+        return fail("Unknown model.")
     scale = request.args.get("scale", "4")
     if scale not in ("2", "4"):
         return fail("Choose 2× or 4×.")
@@ -345,7 +451,7 @@ def process():
                 # Extend visible edge colours into clear pixels before RGB-only inference.
                 padded = im.convert("RGBa").filter(ImageFilter.BoxBlur(3)).convert("RGBA")
                 rgb.paste(padded.convert("RGB"), mask=alpha.point(lambda a: 255 if a == 0 else 0))
-            out = export_ai(rgb, device, scale, event)
+            out = export_ai(rgb, device, scale, event, model=MODELS[model])
             if transparent:
                 out.putalpha(alpha.resize(size, Image.Resampling.BICUBIC))
             check_cancel(event)
@@ -354,6 +460,8 @@ def process():
             if strength < 100:
                 out = Image.blend(reference, out, strength / 100)
         check_cancel(event)
+        if event is not None:
+            event.report("Encoding export")
         response = encoded_image(out, fmt)
         check_cancel(event)
         return response

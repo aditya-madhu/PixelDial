@@ -11,16 +11,24 @@
 <div class="below"><div id="picker" class="picker" tabindex="0" role="group" aria-label="Preview region. Drag or use arrow keys to move." hidden><img id="source" alt="Crop selector" draggable="false"><span id="crop"></span></div>
 <div class="caption"><strong>Detail preview</strong><small id="point">Choose or drop a photo.</small></div><button id="zoom" aria-pressed="false" disabled>100%</button></div>
 <p role="status" id="status"></p><progress id="progress" hidden aria-label="Processing"></progress>
+<button id="cancelExport" hidden>Cancel processing</button>
+<div id="modelPair" hidden><h2>Selected detail</h2><div class="model-pair"><figure><img id="photoDetail" alt="Photo model output"><figcaption>Photo</figcaption></figure><figure><img id="artDetail" alt="Illustration model output"><figcaption>Illustration</figcaption></figure></div></div>
 <a class="download" id="save" hidden>Download image</a></section>
 <section id="batchView" class="batch" hidden><div class="toolbar"><h1>Batch export</h1></div><p>Select photos or drop them here. Completed images stay available after cancellation.</p><input id="batchFiles" type="file" multiple accept="image/jpeg,image/png,image/webp" aria-label="Choose batch photos">
 <div class="actions"><button id="startBatch" class="primary" disabled>Start batch</button><button id="stopBatch" hidden>Cancel batch</button><button id="zipBatch" hidden>Download completed ZIP</button><button id="clearBatch" hidden>Clear results</button></div>
 <p id="batchStatus" role="status"></p><p id="zipStatus" role="status"></p><ol id="queue"></ol></section>
 <aside><h2>Export settings</h2><fieldset id="controls"><label for="strength" class="split">AI strength <output id="strengthValue">65%</output></label>
 <input id="strength" type="range" min="0" max="100" value="65"><div class="ends"><small>Bicubic</small><small>Real-ESRGAN</small></div>
+<label for="model">AI model</label><select id="model"><option value="photo">Photo</option><option value="illustration">Illustration</option></select>
 <label for="scale">Scale</label><select id="scale"><option value="2" selected>2×</option><option value="4">4×</option></select>
 <label for="format">Format</label><select id="format"><option value="png">PNG</option><option value="jpeg">JPEG</option></select><small id="alphaNote">PNG preserves transparency.</small>
 <div class="size"><span>Output size</span><strong id="dimensions">—</strong></div>
-<div id="editorActions"><button id="preview" disabled>Preview detail</button><button id="full" disabled class="primary">Export image</button></div>
+<div id="editorActions"><button id="preview" disabled>Preview detail</button><button id="compareModels">Compare models on this detail</button><button id="full" disabled class="primary">Export image</button></div>
 <label for="mode">Method</label><select id="mode">{% if ready %}<option value="ai">Real-ESRGAN · GPU</option>{% endif %}<option value="bicubic">Bicubic · CPU</option></select>
+<details><summary>Export presets</summary><label for="preset">Saved presets</label><select id="preset"><option value="">Choose a preset</option></select>
+<label for="presetName">Preset name</label><input id="presetName" maxlength="60" placeholder="Transparent logo"><button id="savePreset">Save current settings</button>
+<button id="removePreset" disabled>Delete selected preset</button><small id="presetNote" role="status"></small></details>
 </fieldset><details id="gpuPanel"><summary>GPU check</summary><label for="device">Processing device</label><select id="device"><option value="">Engine default</option></select>
-<button id="testGpu" {% if not ready %}disabled{% endif %}>Test my GPU</button><p id="gpuStatus" role="status">{% if ready %}Test the engine with a 32 × 32 sample.{% else %}Run Setup AI.cmd and refresh to enable AI.{% endif %}</p></details></aside></main></body></html>
+<button id="testGpu" {% if not ready %}disabled{% endif %}>Test my GPU</button><p id="gpuStatus" role="status">{% if ready %}Test the engine with a 32 × 32 sample.{% else %}Run Setup AI.cmd and refresh to enable AI.{% endif %}</p><label for="perfSize">Timed PNG export</label><select id="perfSize"><option value="64">64 × 64 input</option><option value="256" selected>256 × 256 input</option><option value="512">512 × 512 input</option></select>
+<button id="testPerformance" {% if not ready %}disabled{% endif %}>Benchmark export</button><p id="perfResult" role="status"></p><a id="perfDownload" hidden download="PixelDial-performance.json">Download report</a>
+</details></aside></main></body></html>

@@ -7,7 +7,7 @@ from time import perf_counter
 import numpy as np
 from PIL import Image
 
-SAMPLES = {"portrait": "Portrait", "launch": "Rocket launch", "type": "Fine lettering"}
+SAMPLES = {"portrait": "Portrait", "launch": "Rocket launch", "type": "Fine lettering", "line": "Line art"}
 FIXTURES = Path(__file__).with_name("fixtures")
 
 
