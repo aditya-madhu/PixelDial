@@ -44,7 +44,11 @@ jobs:
             & .\.venv\Scripts\python.exe -m unittest discover -s tests
             if ($LASTEXITCODE -ne 0) { throw 'Regression suite failed' }
           } finally {
-            if (!$launcher.HasExited) { taskkill /PID $launcher.Id /T /F | Out-Null }
+            if (!$launcher.HasExited) {
+              try { $launcher.Kill($true) }
+              catch { if (!$launcher.HasExited) { throw } }
+              if (!$launcher.WaitForExit(10000)) { throw 'Launcher cleanup timed out' }
+            }
           }
 
   model-manager:
