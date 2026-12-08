@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="local-token" content="{{token}}"><title>Detail Lab · Image editor</title>
+<link rel="stylesheet" href="/static/editor.css"><script defer src="/static/vendor/fflate.js"></script><script defer src="/static/editor.js"></script></head>
+<body><header><strong>Detail Lab</strong><nav aria-label="Workspace"><button id="editorTab" aria-current="page">Editor</button><button id="batchTab">Batch</button><a id="qualityLink" href="/quality" target="_blank" rel="noopener">Benchmark</a></nav><small id="adapter">{{ 'Engine ready' if ready else 'CPU mode' }}</small></header>
+<main><section id="editor">
+<div class="toolbar"><h1 id="filename">Source image</h1><label class="open" for="file">Open image</label><input id="file" type="file" class="visually-hidden" accept="image/jpeg,image/png,image/webp"></div>
+<div id="viewport" class="viewport"><img id="poster" alt="Selected source image" src="/static/mountain-cabin.jpg"><div id="result" hidden><div class="stage" id="stage">
+<img id="after" alt="Export preview"><img id="before" class="overlay" alt="Bicubic reference" hidden>
+<div id="comparison" hidden><span class="tag left">Bicubic</span><span id="blendTag" class="tag right">AI blend</span><div class="divider"></div><input id="slider" aria-label="Move comparison divider" type="range" min="0" max="100" value="50"></div></div></div></div>
+<div class="below"><div id="picker" class="picker" tabindex="0" role="group" aria-label="Preview region. Drag or use arrow keys to move." hidden><img id="source" alt="Crop selector" draggable="false"><span id="crop"></span></div>
+<div class="caption"><strong>Detail preview</strong><small id="point">Choose or drop a photo.</small></div><button id="zoom" aria-pressed="false" disabled>100%</button></div>
+<p role="status" id="status"></p><progress id="progress" hidden aria-label="Processing"></progress>
+<a class="download" id="save" hidden>Download image</a></section>
+<section id="batchView" class="batch" hidden><div class="toolbar"><h1>Batch export</h1></div><p>Select photos or drop them here. Completed images stay available after cancellation.</p><input id="batchFiles" type="file" multiple accept="image/jpeg,image/png,image/webp" aria-label="Choose batch photos">
+<div class="actions"><button id="startBatch" class="primary" disabled>Start batch</button><button id="stopBatch" hidden>Cancel batch</button><button id="zipBatch" hidden>Download completed ZIP</button><button id="clearBatch" hidden>Clear results</button></div>
+<p id="batchStatus" role="status"></p><p id="zipStatus" role="status"></p><ol id="queue"></ol></section>
+<aside><h2>Export settings</h2><fieldset id="controls"><label for="strength" class="split">AI strength <output id="strengthValue">65%</output></label>
+<input id="strength" type="range" min="0" max="100" value="65"><div class="ends"><small>Bicubic</small><small>Real-ESRGAN</small></div>
+<label for="scale">Scale</label><select id="scale"><option value="2" selected>2×</option><option value="4">4×</option></select>
+<label for="format">Format</label><select id="format"><option value="png">PNG</option><option value="jpeg">JPEG</option></select><small id="alphaNote">PNG preserves transparency.</small>
+<div class="size"><span>Output size</span><strong id="dimensions">—</strong></div>
+<div id="editorActions"><button id="preview" disabled>Preview detail</button><button id="full" disabled class="primary">Export image</button></div>
+<label for="mode">Method</label><select id="mode">{% if ready %}<option value="ai">Real-ESRGAN · GPU</option>{% endif %}<option value="bicubic">Bicubic · CPU</option></select>
+</fieldset><details id="gpuPanel"><summary>GPU check</summary><label for="device">Processing device</label><select id="device"><option value="">Engine default</option></select>
+<button id="testGpu" {% if not ready %}disabled{% endif %}>Test my GPU</button><p id="gpuStatus" role="status">{% if ready %}Test the engine with a 32 × 32 sample.{% else %}Run Setup AI.cmd and refresh to enable AI.{% endif %}</p></details></aside></main></body></html>
