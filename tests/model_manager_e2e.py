@@ -15,6 +15,16 @@ with sync_playwright() as driver:
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.set_default_timeout(120_000)
     page.goto(url)
+    # A saved CPU preset may outlive the optional AI model it once referenced.
+    headers = {"X-PixelDial": page.locator('meta[name="local-token"]').get_attribute("content")}
+    preset = dict(name="CPU preset with missing model", mode="bicubic", model="gentle", scale="2", format="png", strength=65)
+    assert page.request.post(url + "/presets", headers=headers, data=preset).ok
+    page.reload()
+    page.get_by_text("Export presets", exact=True).click()
+    page.locator("#preset").select_option(preset["name"])
+    expect(page.locator("#mode")).to_have_value("bicubic")
+    page.locator("#mode").select_option("ai")
+    expect(page.locator("#model")).to_have_value("photo")
     page.locator("#modelManager summary").click()
     cards = page.locator(".model-card")
     expect(cards).to_have_count(5)
@@ -26,8 +36,16 @@ with sync_playwright() as driver:
         card.get_by_role("button", name="Test on my GPU").click()
         expect(card.get_by_role("status")).to_contain_text("128 × 128 px", timeout=120_000)
         print(key, card.get_by_role("status").inner_text(), flush=True)
+    photo_result = page.locator('[data-model="photo"] [role=status]')
+    expect(photo_result).to_contain_text("128 × 128 px")
     card.get_by_role("button", name="Set as default").click()
     expect(page.locator("#model")).to_have_value("gentle")
+    expect(photo_result).to_contain_text("128 × 128 px")
+    page.locator("#gpuPanel summary").click()
+    page.locator("#device").select_option(index=1)
+    expect(photo_result).to_have_text("")
+    page.locator("#device").select_option("")
+    expect(photo_result).to_contain_text("128 × 128 px")
     page.reload()
     expect(page.locator("#model")).to_have_value("gentle")
     sample = Path(__file__).resolve().parents[1] / "sample.png"

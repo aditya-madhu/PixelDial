@@ -100,6 +100,12 @@ function setBusy(value){
  el('testPerformance').disabled=value||!el('mode').querySelector('[value="ai"]');
  el('testGpu').disabled=value||!el('mode').querySelector('[value="ai"]');
 }
+const gpuResults=new Map();
+function gpuResultKey(model){return el('device').value+'/'+model}
+function showGpuStatus(){
+ el('gpuStatus').textContent=gpuResults.get(gpuResultKey(el('model').value))||
+  (library.default?'Run the check for the selected model and device.':'Run Setup AI.cmd and refresh to enable AI.');
+}
 async function testModel(model,status){
  if(busy)return;
  setBusy(true);status.textContent='Testing model on the selected GPU…';
@@ -115,10 +121,13 @@ async function testModel(model,status){
   el('adapter').textContent=info.device;
   status.textContent='Passed · '+info.device+' · '+info.width+' × '+info.height+' px · '+info.seconds+' s';
  }catch(error){status.textContent=error.message}
- finally{setBusy(false)}
+ finally{
+  gpuResults.set(gpuResultKey(model),status.textContent);
+  showModelCards();showGpuStatus();setBusy(false);
+ }
 }
 el('testGpu').onclick=()=>testModel(el('model').value,el('gpuStatus'));
-el('device').onchange=()=>{el('adapter').textContent='Engine ready';clearResult();el('gpuStatus').textContent='Run the check for the selected device.'};
+el('device').onchange=()=>{el('adapter').textContent='Engine ready';clearResult();showGpuStatus();showModelCards()};
 el('slider').oninput=e=>el('stage').style.setProperty('--split',e.target.value+'%');
 async function render(mode, crop, format, input=file, batchId=null, key=null, model=el('model').value, strength=el('strength').value){
  await releaseTask;
@@ -244,7 +253,7 @@ function showSize(){
  if(loaded)el('dimensions').textContent=(w*scale)+' × '+(h*scale)+' px'+(scale===4&&w*h>3000000?' · Choose 2× for full export.':'');
 }
 function settingsChanged(){
- clearResult();showSize();syncSettings();
+ clearResult();showSize();syncSettings();showGpuStatus();
  if(loaded)el('status').textContent='Settings updated. Preview a detail or export the image.';
 }
 el('model').onchange=el('scale').onchange=el('format').onchange=el('mode').onchange=settingsChanged;
@@ -417,7 +426,8 @@ el('preset').onchange=()=>{
  const value=presetMap[name];el('removePreset').disabled=false;el('presetName').value=name;
  if(!Array.from(el('mode').options).some(o=>o.value===value.mode)){el('presetNote').textContent='Install the AI engine to use this preset.';return}
  if(value.mode==='ai'&&!library.models.some(m=>m.id===value.model&&m.installed)){el('presetNote').textContent='Install this preset’s model in Manage models first.';return}
- for(const key of ['mode','model','scale','format','strength'])el(key).value=value[key];
+ for(const key of ['mode','scale','format','strength'])el(key).value=value[key];
+ if(Array.from(el('model').options).some(option=>option.value===value.model))el('model').value=value.model;
  delete el('strength').dataset.saved;settingsChanged();el('presetNote').textContent='Applied '+name;
 };
 el('removePreset').onclick=async()=>{
@@ -444,6 +454,7 @@ function showModelCards(){
    button.onclick=action;card.append(button);
   };
   if(m.installed){
+   result.textContent=gpuResults.get(gpuResultKey(m.id))||'';
    addButton('Test on my GPU',()=>testModel(m.id,result));
    if(m.id!==library.default)addButton('Set as default',()=>changeModel(m,'default'));
   }else if(library.engine&&m.downloadable){
