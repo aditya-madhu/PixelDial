@@ -6,6 +6,7 @@ import platform
 import re
 import shutil
 import sqlite3
+from contextlib import closing
 import secrets
 import time
 import subprocess
@@ -276,7 +277,7 @@ def presets():
         abort(403)
     try:
         preset_file.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(preset_file, timeout=5) as db:
+        with closing(sqlite3.connect(preset_file, timeout=5)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS presets (name TEXT PRIMARY KEY, settings TEXT NOT NULL)")
             if request.method != "GET":
                 body = request.get_json(silent=True)
