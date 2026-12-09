@@ -1,8 +1,9 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Quality benchmark · PixelDial</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Quality benchmark · PixelDial</title><link rel="icon" type="image/svg+xml" href="/static/pixeldial.svg">
 <style>
 *{box-sizing:border-box}body{background:#f5f3ee;color:#212b27;font:16px/1.5 "Segoe UI",sans-serif;margin:0}main{max-width:920px;padding:32px 20px;margin:auto}h1{font:600 clamp(32px,6vw,54px)/1.1 Georgia,serif}a{color:#24533c}button{font:inherit;border:0;border-radius:6px;background:#1d503c;color:white;padding:10px 16px;cursor:pointer}button:disabled{opacity:.5}.card{margin:18px 0;padding:18px;border-radius:12px;background:white;border:1px solid #cbd4cb}.images{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}figure{margin:0}img{width:100%;max-width:220px;image-rendering:pixelated}figcaption{font-weight:600}table{border-collapse:collapse;width:100%;margin:12px 0}td,th{text-align:left;padding:5px;border-bottom:1px solid #ddd}
 body{background:#141719;color:#f4f5f6;font-family:Inter,'Segoe UI',sans-serif}h1{font-family:inherit;font-weight:650;letter-spacing:-2px}a{color:#82f2bc}button{background:#82f2bc;color:#11221a}.card{background:#202427;border-color:#393f43}td,th{border-color:#393f43}
-</style><main><a href="/">PixelDial</a><h1>Quality benchmark</h1>
+.brand{display:inline-flex;align-items:center;gap:8px;font-weight:700;text-decoration:none}.brand img{width:36px;image-rendering:auto}
+</style><main><a href="/" class="brand"><img src="/static/pixeldial.svg" width="36" height="36" alt="">PixelDial</a><h1>Quality benchmark</h1>
 <p>Each 128 × 128 reference crop is reduced to 32 × 32 with bicubic filtering. Bicubic and both AI models restore the same input to 4×. Higher PSNR and SSIM indicate closer agreement with the reference pixels.</p>
 <button id="run" {% if not ready %}disabled{% endif %}>Run on my device</button>
 {% if not ready %}<p>Install the AI engine to run a local comparison.</p>{% endif %}

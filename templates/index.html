@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="local-token" content="{{token}}"><title>PixelDial · Image editor</title>
+<meta name="local-token" content="{{token}}"><title>PixelDial · Image editor</title><link rel="icon" type="image/svg+xml" href="/static/pixeldial.svg">
 <link rel="stylesheet" href="/static/editor.css"><script defer src="/static/vendor/fflate.js"></script><script defer src="/static/editor.js"></script></head>
-<body><header><strong>PixelDial</strong><nav aria-label="Workspace"><button id="editorTab" aria-current="page">Editor</button><button id="batchTab">Batch</button><a id="qualityLink" href="/quality" target="_blank" rel="noopener">Benchmark</a></nav><small id="adapter">{{ 'Engine ready' if ready else 'CPU mode' }}</small></header>
+<body><header><strong class="brand"><img src="/static/pixeldial.svg" width="40" height="40" alt="">PixelDial</strong><nav aria-label="Workspace"><button id="editorTab" aria-current="page">Editor</button><button id="batchTab">Batch</button><a id="qualityLink" href="/quality" target="_blank" rel="noopener">Benchmark</a></nav><small id="adapter">{{ 'Engine ready' if ready else 'CPU mode' }}</small></header>
 <main><section id="editor">
 <div class="toolbar"><h1 id="filename">Source image</h1><label class="open" for="file">Open image</label><input id="file" type="file" class="visually-hidden" accept="image/jpeg,image/png,image/webp"></div>
 <div id="viewport" class="viewport"><img id="poster" alt="Selected source image" src="/static/mountain-cabin.jpg"><div id="result" hidden><div class="stage" id="stage">

@@ -1,97 +1,84 @@
-# PixelDial
+<p align="center"><img src="static/pixeldial.svg" width="78" height="78" alt="PixelDial mountain logo"></p>
+<h1 align="center">PixelDial</h1>
+<p align="center"><strong>A local image upscaler for Windows</strong><br>
+Compare the same detail across two AI models, dial in the strength, and export a photo or a whole batch.</p>
+<p align="center"><a href="https://github.com/aditya-madhu/PixelDial/archive/refs/heads/main.zip">Download for Windows</a> · <a href="#first-run-on-windows">Quick start</a> · <a href="#models-and-gpu">Models and GPU</a> · <a href="https://github.com/aditya-madhu/PixelDial/actions/workflows/windows-smoke.yml">Test results</a></p>
 
-**A local photo upscaler for Windows.** Inspect a roof shingle, a strand of hair, or a line of small text before you upscale the whole frame. Blend Real-ESRGAN with bicubic resizing, then export at **2× or 4×**. After setup, image processing works offline.
+![PixelDial editor showing the bundled mountain cabin, the movable detail selector, and export controls](docs/editor.jpg)
 
-[Windows quick start](#windows-quick-start) · [Inside the editor](#inside-the-editor) · [Quality benchmark](#quality-benchmark) · [Export limits](#export-limits)
+## First run on Windows
 
-![PixelDial editor displaying a mountain cabin, a draggable crop selector, and the export settings panel](docs/editor.jpg)
+1. **Extract the ZIP** to a writable folder. Install 64-bit Python **3.11 or 3.12** with the Windows Python launcher.
+2. **Run `Setup AI.cmd`** to download the Vulkan engine and bundled models. For CPU-only bicubic resizing, go straight to step 3.
+3. **Run `Start.cmd`.** The first launch installs the Python dependencies and opens PixelDial in your browser. Leave the console open while editing. Close it to stop the app.
+4. **Try the cabin photo.** Choose **2×**, drag the detail box onto the roof, and click **Preview detail**. Inspect the shingles at **100%**, adjust **AI strength**, then click **Export image**.
 
-## Windows quick start
-
-1. Download the repository using **Code → Download ZIP** and extract it to a writable folder.
-2. Install 64-bit **Python 3.11 or 3.12** with the Windows Python launcher.
-3. Double-click **Setup AI.cmd** to download the upstream Real-ESRGAN Vulkan engine and models. For CPU-only bicubic resizing, skip this step.
-4. Double-click **Start.cmd**. On first launch it installs the Python dependencies, then opens the editor in your browser. Close the console window to stop the app.
-
-**First export:** Open the bundled cabin photo, set the scale to **2×**, drag the detail box over the roof, and choose **Preview detail**. Inspect the shingles at **100%**, adjust **AI strength**, then choose **Export image**.
+**Updating an existing copy?** Close PixelDial and copy the contents of the new project folder into your existing folder, alongside `Start.cmd`. Your installed engine and downloaded models stay available.
 
 ## Inside the editor
 
-| Control | What it does |
+| What you want to do | Where to start |
 | --- | --- |
-| **Comparison divider** | Reveals bicubic and blended output on opposite sides of the same image. Moving it only changes the view. |
-| **AI strength** | Changes the exported pixels. At 0% you get bicubic, at 100% you get Real-ESRGAN. Adjusting a processed result reuses both cached images. |
-| **Detail preview** | Processes a crop of up to 192 × 192 source pixels. Drag to reposition it or use the arrow keys for one-pixel adjustments. |
-| **Batch** | Queues photos one at a time. Cancel active AI processing and download completed images individually or together as a ZIP. Duplicate names receive numbered suffixes. |
-| **GPU check** | Runs a 32 × 32 sample and checks for a 128 × 128 result. On a hybrid laptop, choose the dedicated GPU and retest. |
+| Inspect a small detail | Drag the preview box or move it one source pixel at a time with the arrow keys. The crop covers up to 192 × 192 source pixels. |
+| Compare before and after | In CPU mode, drag the divider between original pixels and bicubic output. In AI mode, compare bicubic with the AI blend. **AI strength** changes the exported pixels from 0% bicubic to 100% AI. |
+| Choose a model visually | Open **Compare two models**. Run any two installed models on the same crop, inspect their times, and select your preferred result. |
+| Fit an exact size | Choose **2×**, **4×**, or a target width, height, or longest edge. A 1920 × 1280 photo with a 3840-pixel longest edge becomes 3840 × 2560. |
+| Export a folder’s worth of photos | In **Batch**, select or drop multiple files. Cancel active processing, replace a failed input, or retry only failed rows. Download successes individually or in one ZIP. |
+| Reuse export settings | Save an **Export preset** for the method, model, strength, size, format and memory mode. Select its name to apply it to the editor or batch. |
 
-## Quality benchmark
+## Models and GPU
 
-The **Benchmark** tab shows four recorded comparisons and can rerun them on your device. Each test starts with a 128 × 128 reference, reduces it to 32 × 32 with bicubic filtering, and measures how closely each method reconstructs the original.
+| Installed by Setup AI | Optional downloads in Manage models |
+| --- | --- |
+| **Photo** for photographs, **Illustration** for drawings, **Animation** for animation frames | **General v3** for a compact photo model, **General v3 · weak denoise** for lighter noise removal. Each download is about 2.44 MB. |
 
-| Reference | Bicubic 4× | Real-ESRGAN 4× |
+Under **GPU check**, select a processing device and run **Test my GPU**. On a hybrid laptop, the result helps you identify the active adapter. **Manage models** can test each model on that device and remember a default across launches. Optional model downloads are verified against pinned SHA-256 digests.
+
+**Using a 4 GB GPU?** Try a detail preview with **Low-memory GPU mode**. It starts inference with 64-pixel tiles. When the engine reports an allocation failure, PixelDial retries with smaller tiles down to 32 pixels. A full export also needs system RAM.
+
+## Benchmarks
+
+**For speed**, run **GPU check → Benchmark export** on a 64, 256 or 512 pixel square sample. Download the JSON report or open **Benchmark history** for the last 100 successful timings. Compare runs with the same input size, output scale and memory mode.
+
+**For image quality**, open **Benchmark**. PixelDial downsamples four 128 × 128 reference crops to 32 × 32, restores them with Bicubic, Photo and Illustration, and reports PSNR, SSIM and processing time. Check the lettering below to see where the methods differ.
+
+| Reference | Bicubic 4× | Photo 4× |
 | :---: | :---: | :---: |
-| ![Original lettering chart](docs/reference.png) | ![Lettering reconstructed using bicubic resizing](docs/bicubic.png) | ![Lettering reconstructed using Real-ESRGAN](docs/ai.png) |
+| ![Original lettering](docs/reference.png) | ![Bicubic lettering](docs/bicubic.png) | ![AI-restored lettering](docs/ai.png) |
 
-**Recorded structural similarity (SSIM)** · Higher values indicate closer structural agreement.
+<details>
+<summary><strong>Recorded quality scores</strong></summary>
 
-| Reference crop | Bicubic | Photo | Illustration |
+Higher SSIM indicates closer structural agreement with the reference. In this run, bicubic led on the portrait and rocket crops, while Illustration led on lettering and line art.
+
+| Crop | Bicubic | Photo | Illustration |
 | --- | ---: | ---: | ---: |
 | Portrait | 0.80259 | 0.73106 | 0.64973 |
 | Rocket launch | 0.85457 | 0.81841 | 0.81432 |
 | Fine lettering | 0.70688 | 0.80387 | 0.83882 |
 | Line art | 0.65103 | 0.83353 | 0.83405 |
 
-On the lettering chart, the Photo model scored higher on SSIM while bicubic scored higher on PSNR (18.44 vs. 17.45 dB). The benchmark includes both metrics, aligned crops, and elapsed processing times so you can inspect that trade-off. The recorded timings come from Linux software Vulkan and include engine startup.
-
-## Export limits
-
-| Setting | Maximum input | Maximum output |
-| --- | ---: | ---: |
-| **2×** | 16 megapixels | 64 megapixels |
-| **4×** | 3 megapixels | 48 megapixels |
-
-JPG, PNG and WebP inputs are limited to **24 MiB per file**. PNG output preserves transparency, including partially transparent edges. JPEG uses a white background. Batch ZIPs support up to 2 GB of completed image data.
-
-<details>
-<summary><strong>How local processing works</strong></summary>
-
-The Flask app listens on the loopback interface. Pillow handles decoding, orientation, resizing, and export. AI inference uses the upstream Vulkan executable with 128-pixel engine tiles. For a 2× AI export, PixelDial restores overlapping image regions at 4×, downsamples them with Lanczos, and joins their centers. The final canvas still needs system RAM.
-
-The browser packages completed batch images locally using fflate. The quality benchmark uses NumPy for RGB PSNR and SSIM over valid 7 × 7 windows.
+The recorded run used Linux software Vulkan. Timings include engine startup. The lettering chart scored higher with Photo on SSIM and higher with bicubic on PSNR (18.44 vs. 17.45 dB).
 
 </details>
 
-### Verification
+## Formats and limits
 
-Chromium end-to-end checks covered real-model inference on Linux software Vulkan, cached strength changes, transparent PNGs, a 12 MP bicubic export, batch cancellation, ZIP contents, and the original benchmark cases. The [Windows smoke test](../../actions/workflows/windows-smoke.yml) checks engine installation, first launch, and a PNG export from a fresh checkout. Full-size AI throughput and peak VRAM depend on the GPU and driver.
+- **Input:** JPG, PNG or WebP, up to 24 MiB and 16 megapixels per file.
+- **Output:** PNG preserves transparency. JPEG composites transparent areas onto white.
+- **Fixed scales:** 2× supports inputs up to 16 MP and outputs up to 64 MP. At 4×, the limits are 3 MP input and 48 MP output. Custom dimensions preserve aspect ratio and support up to 4× enlargement within the applicable output limit.
+- **Batch ZIP:** Up to 2 GB of completed image data. Duplicate filenames receive numbered suffixes.
 
-### Credits
+## Privacy and local storage
 
-- [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) supplies the pretrained model and Vulkan engine. The setup script downloads the [upstream release](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0).
-- The portrait and rocket crops use NASA and SpaceX images distributed with scikit-image 0.25.2. The lettering chart was created for this benchmark. [Image provenance](https://scikit-image.org/docs/stable/api/skimage.data.html)
-- The bundled cabin is a generated sample image. ZIP packaging uses fflate. [Bundled license](static/vendor/fflate-LICENSE.txt)
+The editor connects to a Flask server on your computer’s loopback address. After setup, installed models can process photos offline. AI inference writes temporary images to disk, and the strength slider uses locally cached previews. A forced shutdown can leave temporary files behind. Exports go to your browser’s download location.
 
-## Models, presets, and export diagnostics
+Presets, the default model and benchmark history are saved under `%LOCALAPPDATA%\PixelDial`. Benchmark timings use a bundled sample. Initial setup and optional model downloads require internet access.
 
-Choose **Photo** for the general Real-ESRGAN x4plus model or **Illustration** for x4plus-anime. The Windows engine package includes both. **Compare models on this detail** runs each model at full strength on the same selected crop. The quality benchmark shows both models alongside the reference and bicubic for all four crops.
+## Tests and credits
 
-In **Export presets**, name the current method, model, scale, format, and strength, then save. Selecting a saved name restores it for the editor and batch queue. Saving an existing name updates it. Presets persist across launches in the local user's PixelDial settings directory.
+The Windows workflow tests engine setup, first launch and PNG export from an extracted ZIP. Chromium end-to-end tests exercise the editor, model downloads, GPU inference through software Vulkan, target sizes and batch ZIPs. [View automated test runs](https://github.com/aditya-madhu/PixelDial/actions/workflows/windows-smoke.yml)
 
-Single-image processing now supports cancellation. During tiled 2× AI exports the progress bar counts completed tiles and the status identifies the current tile. During a single engine invocation or PNG/JPEG encoding, the app displays the current stage. Cancellation stops active inference and is checked between CPU stages.
-
-Under **GPU check → Benchmark export**, choose a 64, 256, or 512 pixel square input and run the selected model and scale. The report records the operating system, adapter when identified, dimensions, elapsed restoration and PNG encoding/verification time, and completion status. Download the JSON to compare runs on the same hardware. Native RTX 3050 measurements require a run on that laptop.
-
-### Manage models
-
-Open **Manage models** in the editor sidebar. Setup AI installs Photo, Illustration, and Animation. The manager also offers General v3 and General v3 · weak denoise, approximately 2.44 MB each. Both are native 4× NCNN models from the [Upscayl model collection](https://github.com/upscayl/custom-models/tree/4b6d2cfa59c7442af115dfc6e50fd8d7d40b96ef). Downloads are checked against pinned SHA-256 digests before installation. Installed models work offline.
-
-Choose a processing device under **GPU check**, then click **Test on my GPU** on any installed model. Each test processes the same 32 × 32 sample and checks for a 128 × 128 output. Use **Set as default** to select a model for the editor and batch exports and remember it for the next launch. Changing the AI model dropdown for one export leaves that preference intact. For an existing installation, extract the update into the same PixelDial folder with the app closed to keep the installed engine and models.
-
-### Comparing, sizing and retrying exports
-
-- Open **Compare two models**, pick two installed models and preview the same crop. Drag the divider to inspect their outputs and use either result’s button to select that model for the current export. Times include generating and displaying the crop.
-- Under **Size by**, choose width, height or longest edge and enter the final pixel length. Each image keeps its aspect ratio, including in a mixed-orientation batch. The editor shows the full output dimensions. Targets support reductions and enlargements up to 4× within the export limits.
-- Failed batch rows show the reason and offer **Replace file**. Adjust settings or replace a damaged source, then click **Retry failed**. The combined ZIP includes earlier successes.
-- **Benchmark history** remembers the last 100 successful timed exports across restarts. Compare like-sized inputs, scales, devices and memory settings.
-- **Low-memory GPU mode** starts AI processing with 64-pixel tiles. A reported allocation failure retries at smaller tile sizes down to 32 pixels. You can cancel an active export, comparison, timed benchmark or batch during the retry.
+- AI inference uses [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) and its [Vulkan engine release](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0). Optional models come from the [Upscayl model collection](https://github.com/upscayl/custom-models/tree/4b6d2cfa59c7442af115dfc6e50fd8d7d40b96ef).
+- Pillow handles image processing, NumPy computes image metrics, and fflate packages ZIP downloads. [fflate license](static/vendor/fflate-LICENSE.txt)
+- The cabin is a generated sample. The portrait and rocket crops use NASA and SpaceX imagery distributed with scikit-image. The lettering and line-art charts were created for this benchmark. [Image credits](https://scikit-image.org/docs/stable/api/skimage.data.html)

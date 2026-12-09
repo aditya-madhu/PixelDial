@@ -14,3 +14,6 @@
 
 #queue label input{padding:4px;border:0;width:auto;max-width:100%}
 #benchHistory{padding-left:1.3em}#benchHistory li{margin:.5em 0}
+
+header .brand{display:inline-flex;align-items:center;gap:9px}header .brand img{flex:none}
+@media(max-width:760px){header .brand img{width:30px;height:30px}}

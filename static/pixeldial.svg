@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>PixelDial mountain</title>
+  <rect width="64" height="64" rx="12" fill="#111719"/>
+  <circle cx="15" cy="17" r="5.5" fill="#fff8e9"/>
+  <path fill="#82f2bc" d="M6 50V42H15V34H23V26H30V50Z"/>
+  <path fill="#fff8e9" d="M31 17H33V50H31Z"/>
+  <path fill="#82f2bc" d="M34 27L40 17L47 27L49 24L58 35V50H34Z"/>
+</svg>
