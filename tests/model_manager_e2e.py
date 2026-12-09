@@ -23,6 +23,12 @@ with sync_playwright() as driver:
     page.get_by_text("Export presets", exact=True).click()
     page.locator("#preset").select_option(preset["name"])
     expect(page.locator("#mode")).to_have_value("bicubic")
+    page.locator("#preview").click()
+    expect(page.locator("#slider")).to_be_visible()
+    expect(page.locator("#beforeTag")).to_have_text("Original")
+    expect(page.locator("#blendTag")).to_have_text("Bicubic")
+    page.locator("#slider").fill("25")
+    assert page.locator("#stage").evaluate("e => e.style.getPropertyValue('--split')") == "25%"
     page.locator("#mode").select_option("ai")
     expect(page.locator("#model")).to_have_value("photo")
     page.locator("#modelManager summary").click()
@@ -54,6 +60,8 @@ with sync_playwright() as driver:
         page.locator("#full").click()
     with Image.open(result.value.path()) as image:
         assert image.size == (64, 64) and image.format == "PNG"
+    expect(page.locator("#beforeTag")).to_have_text("Bicubic")
+    expect(page.locator("#slider")).to_be_visible()
     page.locator("#batchTab").click()
     page.locator("#batchFiles").set_input_files(sample)
     page.locator("#startBatch").click()

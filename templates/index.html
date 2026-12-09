@@ -7,7 +7,7 @@
 <div class="toolbar"><h1 id="filename">Source image</h1><label class="open" for="file">Open image</label><input id="file" type="file" class="visually-hidden" accept="image/jpeg,image/png,image/webp"></div>
 <div id="viewport" class="viewport"><img id="poster" alt="Selected source image" src="/static/mountain-cabin.jpg"><div id="result" hidden><div class="stage" id="stage">
 <img id="after" alt="Export preview"><img id="before" class="overlay" alt="Bicubic reference" hidden>
-<div id="comparison" hidden><span class="tag left">Bicubic</span><span id="blendTag" class="tag right">AI blend</span><div class="divider"></div><input id="slider" aria-label="Move comparison divider" type="range" min="0" max="100" value="50"></div></div></div></div>
+<div id="comparison" hidden><span id="beforeTag" class="tag left">Bicubic</span><span id="blendTag" class="tag right">AI blend</span><div class="divider"></div><input id="slider" aria-label="Move comparison divider" type="range" min="0" max="100" value="50"></div></div></div></div>
 <div class="below"><div id="picker" class="picker" tabindex="0" role="group" aria-label="Preview region. Drag or use arrow keys to move." hidden><img id="source" alt="Crop selector" draggable="false"><span id="crop"></span></div>
 <div class="caption"><strong>Detail preview</strong><small id="point">Choose or drop a photo.</small></div><button id="zoom" aria-pressed="false" disabled>100%</button></div>
 <p role="status" id="status"></p><progress id="progress" hidden aria-label="Processing"></progress>

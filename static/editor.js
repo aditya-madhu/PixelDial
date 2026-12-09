@@ -212,6 +212,15 @@ el('cancelExport').onclick=async()=>{
  stopRequested=true;el('cancelExport').disabled=true;el('status').textContent='Cancelling…';
  try{if(editorJob)await control('cancel',editorJob)}catch(e){el('status').textContent=e.message}
 };
+function originalReference(crop){
+ const source=el('source');
+ if(!crop)return source.src;
+ const {cw,ch,left,top}=limits();
+ const canvas=document.createElement('canvas');
+ canvas.width=cw;canvas.height=ch;
+ canvas.getContext('2d').drawImage(source,left,top,cw,ch,0,0,cw,ch);
+ return canvas.toDataURL('image/png');
+}
 async function run(crop){
  if(!loaded||busy)return;
  setBusy(true);
@@ -229,15 +238,24 @@ async function run(crop){
   const url=await render(mode,crop,fmt,file,null,key);
   draft=key;el('after').src=url;await el('after').decode();
   let comparisonReady=false, comparisonError='';
-  if(mode==='ai'){try{
-   el('status').textContent='Preparing bicubic comparison…';
-   const refURL=await getBlend(key,0,fmt);outputURLs.push(refURL);el('before').src=refURL;await el('before').decode();
-   comparisonReady=true;
-  }catch(err){comparisonError=' · Comparison unavailable: '+err.message}}
+  const ai=mode==='ai',before=el('before');
+  try{
+   if(ai){
+    el('status').textContent='Preparing bicubic comparison…';
+    const refURL=await getBlend(key,0,fmt);outputURLs.push(refURL);before.src=refURL;
+   }else{
+    before.src=originalReference(crop);
+   }
+   await before.decode();comparisonReady=true;
+  }catch(err){comparisonError=' · Comparison unavailable: '+err.message}
 
   if(stopRequested)throw Error('Cancelled.');
+  before.classList.toggle('original',!ai);
+  before.style.backgroundColor=!ai&&fmt==='jpeg'?'white':'';
+  before.alt=ai?'Bicubic reference':'Original pixels';
   el('stage').classList.toggle('comparing',comparisonReady);
-  el('blendTag').textContent='AI blend · '+el('strength').value+'%';
+  el('beforeTag').textContent=ai?'Bicubic':'Original';
+  el('blendTag').textContent=ai?'AI blend · '+el('strength').value+'%':'Bicubic';
   el('comparison').hidden=el('before').hidden=!comparisonReady;
   el('save').href=url;el('save').download=file.name.replace(/\.[^.]*$/,'')+'-'+mode+(crop?'-detail':'-'+el('scale').value+'x')+'.'+fmt;
   el('status').textContent=(crop?'Detail preview':'Full image')+' · '+el('after').naturalWidth+' × '+el('after').naturalHeight+' · '+((performance.now()-start)/1000).toFixed(1)+' s'+comparisonError;
