@@ -26,6 +26,7 @@ MODEL = "realesrgan-x4plus"
 MODELS = {key: item.stem for key, item in model_library.CATALOG.items()}
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 24 * 1024 * 1024
+launch_image = None
 token = secrets.token_urlsafe(32)
 slot = threading.Lock()
 batches = {}
@@ -162,7 +163,19 @@ def local_only():
 @app.get("/")
 def home():
     state = model_state()
-    return render_template("index.html", token=token, ready=bool(state["default"]), library=state)
+    return render_template("index.html", token=token, ready=bool(state["default"]), library=state,
+                           launch_name=launch_image.name if launch_image else "")
+
+
+@app.get("/launch-image")
+def open_launch_image():
+    if not valid_token():
+        abort(403)
+    if launch_image is None or not launch_image.is_file():
+        abort(404)
+    response = send_file(launch_image, mimetype="image/png", conditional=False)
+    response.cache_control.no_store = True
+    return response
 
 
 def fail(message, status=400):
@@ -638,7 +651,16 @@ def process():
 
 
 if __name__ == "__main__":
+    import argparse
     from werkzeug.serving import make_server
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--open-image", type=Path, help="Open a local PNG in the editor")
+    args = parser.parse_args()
+    if args.open_image:
+        launch_image = args.open_image.resolve()
+        if (not launch_image.is_file() or launch_image.suffix.lower() != ".png"
+                or launch_image.stat().st_size > 24 * 1024 * 1024):
+            parser.error("Choose a PNG file up to 24 MiB.")
     server = make_server("127.0.0.1", 0, app, threaded=True)
     url = f"http://127.0.0.1:{server.server_port}"
     print("Open", url, " | Close this window to stop.", flush=True)

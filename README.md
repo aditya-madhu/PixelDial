@@ -86,3 +86,5 @@ The Windows workflow tests engine setup, first launch and PNG export from an ext
 ## License
 
 PixelDial’s original software is available under the [MIT License](LICENSE). Third-party dependencies, engines, models, and sample imagery retain their respective licenses and notices. See [Tests and credits](#tests-and-credits) for their sources.
+
+To open a local PNG directly after setup, run `.venv\Scripts\python.exe app.py --open-image "C:\Pictures\input.png"` from the PixelDial folder. The editor accepts PNG inputs up to 24 MiB and opens its sample when launched without a file.

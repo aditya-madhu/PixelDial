@@ -434,9 +434,14 @@ el('zipBatch').onclick=async()=>{
  finally{zipping=false;el('zipBatch').disabled=false;updateBatchButtons()}
 };
 // The bundled photo is a real, editable input, including on an offline first launch.
-fetch('/static/mountain-cabin.jpg').then(r=>r.blob()).then(blob=>{
- if(!file&&!busy)selectFile(new File([blob],'Mountain cabin.jpg',{type:'image/jpeg'}));
-}).catch(()=>{el('status').textContent='Open a photo to start.'});
+const launchName=document.querySelector('meta[name=launch-image]').content;
+fetch(launchName?'/launch-image':'/static/mountain-cabin.jpg',{headers:launchName?auth():{}})
+.then(response=>{
+ if(!response.ok)throw Error();
+ return response.blob();
+}).then(blob=>{
+ if(!file&&!busy)selectFile(new File([blob],launchName||'Mountain cabin.jpg',{type:launchName?'image/png':'image/jpeg'}));
+}).catch(()=>{el('status').textContent=launchName?'Could not open the exported PNG. Use Open to select it again.':'Open a photo to start.'});
 
 el('compareModels').onclick=async()=>{
  if(busy||!loaded)return;
