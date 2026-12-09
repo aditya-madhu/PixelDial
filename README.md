@@ -44,7 +44,7 @@ Under **GPU check**, select a processing device and run **Test my GPU**. On a hy
 
 | Reference | Bicubic 4× | Photo 4× |
 | :---: | :---: | :---: |
-| ![Original lettering](docs/reference.png) | ![Bicubic lettering](docs/bicubic.png) | ![AI-restored lettering](docs/ai.png) |
+| ![Original lettering](fixtures/type.png) | ![Bicubic lettering](docs/bicubic.png) | ![AI-restored lettering](docs/ai.png) |
 
 <details>
 <summary><strong>Recorded quality scores</strong></summary>
@@ -82,3 +82,7 @@ The Windows workflow tests engine setup, first launch and PNG export from an ext
 - AI inference uses [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) and its [Vulkan engine release](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0). Optional models come from the [Upscayl model collection](https://github.com/upscayl/custom-models/tree/4b6d2cfa59c7442af115dfc6e50fd8d7d40b96ef).
 - Pillow handles image processing, NumPy computes image metrics, and fflate packages ZIP downloads. [fflate license](static/vendor/fflate-LICENSE.txt)
 - The cabin is a generated sample. The portrait and rocket crops use NASA and SpaceX imagery distributed with scikit-image. The lettering and line-art charts were created for this benchmark. [Image credits](https://scikit-image.org/docs/stable/api/skimage.data.html)
+
+## License
+
+PixelDial’s original software is available under the [MIT License](LICENSE). Third-party dependencies, engines, models, and sample imagery retain their respective licenses and notices. See [Tests and credits](#tests-and-credits) for their sources.
