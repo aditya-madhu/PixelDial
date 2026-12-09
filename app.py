@@ -289,13 +289,14 @@ def benchmark():
         slot.release()
 
 
-def export_ai(image, device, scale, event, block=768, overlap=32, model=MODEL):
-    if scale == 4:
+def export_ai(image, device, scale, event, block=768, overlap=32, model=MODEL, tiled_size=None):
+    if scale == 4 and tiled_size is None:
         if event is not None:
             event.report("Upscaling image")
         return upscale(image, device, event, model)[0]
-    # Downsample each padded 4x result before assembling the 2x canvas.
-    output = Image.new("RGB", (image.width * 2, image.height * 2))
+    # Project each tile onto the same output grid. Overlap supplies Lanczos context.
+    output = Image.new("RGB", tiled_size or (image.width * 2, image.height * 2))
+    sx, sy = output.width / image.width, output.height / image.height
     total = ((image.width + block - 1) // block) * ((image.height + block - 1) // block)
     done = 0
     for y in range(0, image.height, block):
@@ -306,10 +307,15 @@ def export_ai(image, device, scale, event, block=768, overlap=32, model=MODEL):
             if event is not None:
                 event.report(f"Processing tile {done + 1} of {total}", done, total)
             full, _ = upscale(tile, device, event, model)
-            small = full.resize((tile.width * 2, tile.height * 2), Image.Resampling.LANCZOS)
-            full.close()
-            core = small.crop(((x-left)*2, (y-top)*2, (right-left)*2, (bottom-top)*2))
-            output.paste(core, (x*2, y*2))
+            x0, y0 = round(x*sx), round(y*sy)
+            x1, y1 = round(right*sx), round(bottom*sy)
+            box = (max(0, (x0/sx-left)*4), max(0, (y0/sy-top)*4),
+                   min(full.width, (x1/sx-left)*4), min(full.height, (y1/sy-top)*4))
+            try:
+                core = full.resize((x1-x0, y1-y0), Image.Resampling.LANCZOS, box=box)
+            finally:
+                full.close()
+            output.paste(core, (x0, y0))
             done += 1
     return output
 
@@ -572,7 +578,7 @@ def process():
             top = min(max(0, int(y * im.height) - h // 2), im.height - h)
             im = im.crop((left, top, left + w, top + h))
         size = tuple(max(1, (2 * side * numerator + denominator) // (2 * denominator)) for side in im.size)
-        if scale == 4 and (size[0] * size[1] > 48_000_000 or (mode == "ai" and im.width * im.height * 16 > 48_000_000)):
+        if scale == 4 and size[0] * size[1] > 48_000_000:
             return fail("Full output exceeds 48 megapixels. Choose 2× or preview a detail.")
         if fmt == "jpeg" and max(size) > 65500:
             return fail("JPEG supports up to 65,500 pixels per side. Choose PNG or a smaller export.")
@@ -600,7 +606,8 @@ def process():
                 # Extend visible edge colours into clear pixels before RGB-only inference.
                 padded = im.convert("RGBa").filter(ImageFilter.BoxBlur(3)).convert("RGBA")
                 rgb.paste(padded.convert("RGB"), mask=alpha.point(lambda a: 255 if a == 0 else 0))
-            out = export_ai(rgb, device, scale, event, model=MODELS[model])
+            tiled_size = size if scale == 4 and im.width * im.height * 16 > 48_000_000 else None
+            out = export_ai(rgb, device, scale, event, model=MODELS[model], tiled_size=tiled_size)
             if out.size != size:
                 out = out.resize(size, Image.Resampling.LANCZOS)
             if transparent:

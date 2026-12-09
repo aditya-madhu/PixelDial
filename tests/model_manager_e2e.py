@@ -71,7 +71,7 @@ with sync_playwright() as driver:
     with zipfile.ZipFile(result.value.path()) as archive:
         assert len(archive.namelist()) == 1 and archive.testzip() is None
         assert Image.open(BytesIO(archive.read(archive.namelist()[0]))).size == (64, 64)
-    page.locator("#clearBatch").click()
+    # Leave the first batch in place to exercise starting a fresh queue.
     page.locator("#editorTab").click()
     page.locator("#lowMemory").check()
     page.locator("#comparePanel summary").click()
@@ -108,6 +108,7 @@ with sync_playwright() as driver:
     page.locator("#batchFiles").set_input_files([good, broken])
     page.locator("#startBatch").click()
     expect(page.locator("#batchStatus")).to_contain_text("1 completed · 1 failed")
+    expect(page.locator("#queue li")).to_have_count(2)
     first_url = page.locator("#queue a").first.get_attribute("href")
     page.locator("#queue input").set_input_files(sample)
     page.locator("#retryBatch").click()

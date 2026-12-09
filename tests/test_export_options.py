@@ -24,6 +24,29 @@ class ExportOptionTests(unittest.TestCase):
                 self.assertEqual(im.size, expected)
                 self.assertEqual(im.getchannel("A").getextrema(), (90, 90))
 
+    def test_large_intermediate_uses_tiles_for_valid_target(self):
+        source = Image.new("RGB", (2000, 1600))
+        raw = BytesIO()
+        source.save(raw, "PNG")
+        with patch.object(app, "export_ai", return_value=Image.new("RGB", (4500, 3600))) as infer:
+            result = app.app.test_client().post("/process?mode=ai&axis=width&target=4500",
+                                                data=raw.getvalue(), headers={"X-PixelDial": app.token})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(infer.call_args.kwargs["tiled_size"], (4500, 3600))
+        self.assertEqual(Image.open(BytesIO(result.data)).size, (4500, 3600))
+
+    def test_fractional_tile_boundaries(self):
+        import numpy as np
+        source = Image.fromarray(np.random.default_rng(12).integers(0, 256, (79, 103, 3), dtype=np.uint8))
+        def enlarge(im, *args):
+            return im.resize((im.width*4, im.height*4), Image.Resampling.NEAREST), {}
+        expected = enlarge(source)[0].resize((280, 215), Image.Resampling.LANCZOS)
+        with patch.object(app, "upscale", side_effect=enlarge):
+            actual = app.export_ai(source, "", 4, app.ExportJob(), block=31, overlap=8, tiled_size=expected.size)
+        error = np.abs(np.asarray(expected, dtype=int)-np.asarray(actual, dtype=int))
+        self.assertLessEqual(error.max(), 2)
+        self.assertLess(error.mean(), 0.01)
+
     def test_memory_retry_and_cancel(self):
         event = app.ExportJob()
         image = Image.new("RGB", (32, 32))

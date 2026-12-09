@@ -102,7 +102,7 @@ function setBusy(value){
  el('testGpu').disabled=value||!el('mode').querySelector('[value="ai"]');
 }
 const gpuResults=new Map();
-function gpuResultKey(model){return el('device').value+'/'+model}
+function gpuResultKey(model){return el('device').value+'/'+(el('lowMemory').checked?'low':'normal')+'/'+model}
 function showGpuStatus(){
  el('gpuStatus').textContent=gpuResults.get(gpuResultKey(el('model').value))||
   (library.default?'Run the check for the selected model and device.':'Run Setup AI.cmd and refresh to enable AI.');
@@ -113,7 +113,7 @@ async function testModel(model,status){
  try{
   await settleBlend();
   const selected=el('device').value;
-  const response=await fetch('/benchmark?'+new URLSearchParams({gpu:selected,model}),{method:'POST',headers:auth()});
+  const response=await fetch('/benchmark?'+new URLSearchParams({gpu:selected,model,low_memory:el('lowMemory').checked?'1':'0'}),{method:'POST',headers:auth()});
   if(!response.ok)throw Error(await response.text());
   const info=await response.json();
   el('device').replaceChildren(new Option('Engine default',''));
@@ -288,7 +288,8 @@ function settingsChanged(){
 }
 function sizeSuffix(){return el('sizeBy').value?el('targetPx').value+'px-'+el('sizeBy').value:el('scale').value+'x'}
 el('sizeBy').onchange=()=>{el('pixelTarget').hidden=!el('sizeBy').value;settingsChanged()};
-el('targetPx').oninput=el('lowMemory').onchange=settingsChanged;
+el('targetPx').oninput=settingsChanged;
+el('lowMemory').onchange=()=>{settingsChanged();showModelCards()};
 el('model').onchange=el('scale').onchange=el('format').onchange=el('mode').onchange=settingsChanged;
 el('qualityLink').onfocus=el('qualityLink').onpointerdown=()=>{el('qualityLink').href='/quality?'+new URLSearchParams({gpu:el('device').value})};
 const batchUrls=[];
@@ -298,7 +299,7 @@ function updateBatchButtons(){
  for(const input of el('queue').querySelectorAll('input'))input.disabled=busy;
  el('retryBatch').disabled=busy;el('retryBatch').hidden=!failedJobs.size;
  el('batchFiles').disabled=busy;
- el('startBatch').disabled=busy||!el('batchFiles').files.length;
+ el('startBatch').disabled=busy||zipping||!el('batchFiles').files.length;
  el('clearBatch').disabled=busy||zipping;
 }
 el('batchFiles').onchange=updateBatchButtons;
@@ -313,15 +314,17 @@ el('stopBatch').onclick=async()=>{
  try{if(batch.id)await control('cancel',batch.id)}
  catch(error){if(currentBatch===batch)el('batchStatus').textContent='Stopping queue. '+error.message}
 };
-el('clearBatch').onclick=()=>{
+function clearBatchResults(){
  failedJobs.clear();updateBatchButtons();
  batchUrls.forEach(url=>URL.revokeObjectURL(url));batchUrls.length=0;
  el('zipBatch').hidden=true;el('zipStatus').textContent='';el('queue').replaceChildren();el('clearBatch').hidden=true;el('batchStatus').textContent='';
 };
+el('clearBatch').onclick=clearBatchResults;
 el('startBatch').onclick=()=>runBatch(false);
 el('retryBatch').onclick=()=>runBatch(true);
 async function runBatch(retry){
- if(busy)return;
+ if(busy||(!retry&&zipping))return;
+ if(!retry)clearBatchResults();
  const batch={id:null,stopped:false}, mode=el('mode').value, fmt=el('format').value;
  currentBatch=batch;setBusy(true);el('stopBatch').hidden=false;el('stopBatch').disabled=false;
  const jobs=retry?Array.from(failedJobs):Array.from(el('batchFiles').files,input=>{
@@ -498,7 +501,7 @@ async function presets(method='GET',body=null,selected=''){
 el('savePreset').onclick=async()=>{
  const name=el('presetName').value.trim();
  try{
-  await presets('POST',{name,mode:el('mode').value,model:el('model').value,scale:el('scale').value,format:el('format').value,strength:Number(el('strength').value),axis:el('sizeBy').value,target:Number(el('targetPx').value)||2560,low_memory:el('lowMemory').checked},name);
+  await presets('POST',{name,mode:el('mode').value,model:el('model').value,scale:el('scale').value,format:el('format').value,strength:Number(el('strength').value),axis:el('sizeBy').value,target:el('sizeBy').value?Number(el('targetPx').value):2560,low_memory:el('lowMemory').checked},name);
   el('presetNote').textContent='Saved '+name;
  }catch(e){el('presetNote').textContent=e.message}
 };
@@ -511,7 +514,7 @@ el('preset').onchange=()=>{
  if(Array.from(el('model').options).some(option=>option.value===value.model))el('model').value=value.model;
  el('sizeBy').value=value.axis||'';el('pixelTarget').hidden=!value.axis;
  el('targetPx').value=value.target||2560;el('lowMemory').checked=Boolean(value.low_memory);
- delete el('strength').dataset.saved;settingsChanged();el('presetNote').textContent='Applied '+name;
+ delete el('strength').dataset.saved;settingsChanged();showModelCards();el('presetNote').textContent='Applied '+name;
 };
 el('removePreset').onclick=async()=>{
  try{await presets('DELETE',{name:el('preset').value});el('presetName').value='';el('presetNote').textContent='Preset removed.'}
