@@ -87,3 +87,11 @@ Under **GPU check → Benchmark export**, choose a 64, 256, or 512 pixel square 
 Open **Manage models** in the editor sidebar. Setup AI installs Photo, Illustration, and Animation. The manager also offers General v3 and General v3 · weak denoise, approximately 2.44 MB each. Both are native 4× NCNN models from the [Upscayl model collection](https://github.com/upscayl/custom-models/tree/4b6d2cfa59c7442af115dfc6e50fd8d7d40b96ef). Downloads are checked against pinned SHA-256 digests before installation. Installed models work offline.
 
 Choose a processing device under **GPU check**, then click **Test on my GPU** on any installed model. Each test processes the same 32 × 32 sample and checks for a 128 × 128 output. Use **Set as default** to select a model for the editor and batch exports and remember it for the next launch. Changing the AI model dropdown for one export leaves that preference intact. For an existing installation, extract the update into the same PixelDial folder with the app closed to keep the installed engine and models.
+
+### Comparing, sizing and retrying exports
+
+- Open **Compare two models**, pick two installed models and preview the same crop. Drag the divider to inspect their outputs and use either result’s button to select that model for the current export. Times include generating and displaying the crop.
+- Under **Size by**, choose width, height or longest edge and enter the final pixel length. Each image keeps its aspect ratio, including in a mixed-orientation batch. The editor shows the full output dimensions. Targets support reductions and enlargements up to 4× within the export limits.
+- Failed batch rows show the reason and offer **Replace file**. Adjust settings or replace a damaged source, then click **Retry failed**. The combined ZIP includes earlier successes.
+- **Benchmark history** remembers the last 100 successful timed exports across restarts. Compare like-sized inputs, scales, devices and memory settings.
+- **Low-memory GPU mode** starts AI processing with 64-pixel tiles. A reported allocation failure retries at smaller tile sizes down to 32 pixels. You can cancel an active export, comparison, timed benchmark or batch during the retry.

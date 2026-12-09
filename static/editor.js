@@ -96,6 +96,7 @@ el('zoom').onclick=()=>{
  el('zoom').setAttribute('aria-pressed',String(actual));el('zoom').textContent=actual?'Fit to view':'View at 100%';
 };
 function setBusy(value){
+ if(value)el('memoryNotice').textContent='';
  busy=value;el('modelActions').disabled=value;el('file').disabled=value;updateBatchButtons();el('controls').disabled=value;el('device').disabled=value;
  el('testPerformance').disabled=value||!el('mode').querySelector('[value="ai"]');
  el('testGpu').disabled=value||!el('mode').querySelector('[value="ai"]');
@@ -132,6 +133,8 @@ el('slider').oninput=e=>el('stage').style.setProperty('--split',e.target.value+'
 async function render(mode, crop, format, input=file, batchId=null, key=null, model=el('model').value, strength=el('strength').value){
  await releaseTask;
  const params=new URLSearchParams({mode,format,scale:el('scale').value});
+ if(el('sizeBy').value){params.set('axis',el('sizeBy').value);params.set('target',el('targetPx').value)}
+ if(el('lowMemory').checked)params.set('low_memory','1');
  if(mode==='ai'){params.set('model',model);params.set('strength',strength)}
  if(key)params.set('draft',key);
  if(batchId||editorJob)params.set('batch',batchId||editorJob);
@@ -148,6 +151,8 @@ async function render(mode, crop, format, input=file, batchId=null, key=null, mo
  }
  if(batchId&&response.ok)el('batchStatus').textContent='Finishing '+input.name;
  if(!response.ok)throw Error(response.status===413?'File exceeds 24 MB.':await response.text());
+ const retryTile=response.headers.get('X-PixelDial-Retry-Tile');
+ if(retryTile)el('memoryNotice').textContent='GPU memory fallback used '+retryTile+' px tiles.';
  const url=URL.createObjectURL(await response.blob()); if(!batchId)outputURLs.push(url);return url;
 }
 async function settleBlend(){
@@ -195,7 +200,7 @@ async function beginJob(){
    const r=await fetch('/batch/progress?'+new URLSearchParams({id}),{method:'POST',headers:auth()});
    if(r.ok&&editorJob===id){
     const state=await r.json();if(editorJob!==id)return;
-    if(!stopRequested)el('status').textContent=state.stage;
+    if(!stopRequested)el('status').textContent=state.stage+(state.retry_tile?' · GPU memory retry at '+state.retry_tile+' px':'');
     if(state.total){el('progress').max=state.total;el('progress').value=state.done}
     else el('progress').removeAttribute('value');
    }
@@ -257,7 +262,7 @@ async function run(crop){
   el('beforeTag').textContent=ai?'Bicubic':'Original';
   el('blendTag').textContent=ai?'AI blend · '+el('strength').value+'%':'Bicubic';
   el('comparison').hidden=el('before').hidden=!comparisonReady;
-  el('save').href=url;el('save').download=file.name.replace(/\.[^.]*$/,'')+'-'+mode+(crop?'-detail':'-'+el('scale').value+'x')+'.'+fmt;
+  el('save').href=url;el('save').download=file.name.replace(/\.[^.]*$/,'')+'-'+mode+(crop?'-detail':'-'+sizeSuffix())+'.'+fmt;
   el('status').textContent=(crop?'Detail preview':'Full image')+' · '+el('after').naturalWidth+' × '+el('after').naturalHeight+' · '+((performance.now()-start)/1000).toFixed(1)+' s'+comparisonError;
   el('result').hidden=false;el('poster').hidden=true;el('save').hidden=false;el('zoom').disabled=false;
   fullReady=!crop;if(fullReady)el('save').click();
@@ -268,17 +273,30 @@ function showSize(){
  const scale=Number(el('scale').value);
  const w=el('source').naturalWidth,h=el('source').naturalHeight;
 
+ if(loaded&&el('sizeBy').value){
+  const axis=el('sizeBy').value,target=Number(el('targetPx').value);
+  const side=axis==='width'?w:axis==='height'?h:Math.max(w,h);
+  el('dimensions').textContent=Number.isInteger(target)&&target>0&&target<=4*side?
+   [w,h].map(v=>Math.max(1,Math.round(v*target/side))).join(' × ')+' px':'Enter a target from 1 to '+(4*side)+' px';
+  return;
+ }
  if(loaded)el('dimensions').textContent=(w*scale)+' × '+(h*scale)+' px'+(scale===4&&w*h>3000000?' · Choose 2× for full export.':'');
 }
 function settingsChanged(){
  clearResult();showSize();syncSettings();showGpuStatus();
  if(loaded)el('status').textContent='Settings updated. Preview a detail or export the image.';
 }
+function sizeSuffix(){return el('sizeBy').value?el('targetPx').value+'px-'+el('sizeBy').value:el('scale').value+'x'}
+el('sizeBy').onchange=()=>{el('pixelTarget').hidden=!el('sizeBy').value;settingsChanged()};
+el('targetPx').oninput=el('lowMemory').onchange=settingsChanged;
 el('model').onchange=el('scale').onchange=el('format').onchange=el('mode').onchange=settingsChanged;
 el('qualityLink').onfocus=el('qualityLink').onpointerdown=()=>{el('qualityLink').href='/quality?'+new URLSearchParams({gpu:el('device').value})};
 const batchUrls=[];
 let currentBatch=null;
+const failedJobs=new Set();
 function updateBatchButtons(){
+ for(const input of el('queue').querySelectorAll('input'))input.disabled=busy;
+ el('retryBatch').disabled=busy;el('retryBatch').hidden=!failedJobs.size;
  el('batchFiles').disabled=busy;
  el('startBatch').disabled=busy||!el('batchFiles').files.length;
  el('clearBatch').disabled=busy||zipping;
@@ -296,42 +314,60 @@ el('stopBatch').onclick=async()=>{
  catch(error){if(currentBatch===batch)el('batchStatus').textContent='Stopping queue. '+error.message}
 };
 el('clearBatch').onclick=()=>{
+ failedJobs.clear();updateBatchButtons();
  batchUrls.forEach(url=>URL.revokeObjectURL(url));batchUrls.length=0;
  el('zipBatch').hidden=true;el('zipStatus').textContent='';el('queue').replaceChildren();el('clearBatch').hidden=true;el('batchStatus').textContent='';
 };
-el('startBatch').onclick=async()=>{
+el('startBatch').onclick=()=>runBatch(false);
+el('retryBatch').onclick=()=>runBatch(true);
+async function runBatch(retry){
  if(busy)return;
- const batch={id:null,stopped:false}, mode=el('mode').value, fmt=el('format').value, scale=el('scale').value;
+ const batch={id:null,stopped:false}, mode=el('mode').value, fmt=el('format').value;
  currentBatch=batch;setBusy(true);el('stopBatch').hidden=false;el('stopBatch').disabled=false;
- const jobs=Array.from(el('batchFiles').files,input=>{
+ const jobs=retry?Array.from(failedJobs):Array.from(el('batchFiles').files,input=>{
   const li=document.createElement('li'),state=document.createElement('span');
   li.append(input.name+' · ',state);state.textContent='Queued';el('queue').append(li);return {input,state,li};
  });
- let completed=0,failed=0;
+ for(const job of jobs)job.state.textContent='Queued';
+ let polling;
+ async function batchProgress(){
+  try{
+   const response=await fetch('/batch/progress?'+new URLSearchParams({id:batch.id}),{method:'POST',headers:auth()});
+   if(response.ok){const state=await response.json();if(currentBatch===batch&&state.retry_tile&&!batch.stopped)el('batchStatus').textContent='GPU memory retry · '+state.retry_tile+' px tiles'}
+  }catch{}finally{if(currentBatch===batch&&batch.id)polling=setTimeout(batchProgress,600)}
+ }
+
  try{
   await settleBlend();
   batch.id=await control('open');
+  batchProgress();
   for(const [i,job] of jobs.entries()){
    if(batch.stopped)break;
    job.state.textContent='Processing';el('batchStatus').textContent='Processing '+(i+1)+' of '+jobs.length;
    try{
     const url=await render(mode,false,fmt,job.input,batch.id);
     const link=document.createElement('a');link.href=url;batchUrls.push(url);
-    link.download=job.input.name.replace(/\.[^.]*$/,'')+'-'+mode+'-'+scale+'x.'+fmt;
-    link.textContent='Download';job.li.append(link);el('zipBatch').hidden=false;job.state.textContent='Completed';completed++;
+    link.download=job.input.name.replace(/\.[^.]*$/,'')+'-'+mode+'-'+sizeSuffix()+'.'+fmt;
+    link.textContent='Download';job.li.append(link);el('zipBatch').hidden=false;job.state.textContent='Completed';failedJobs.delete(job);job.replacement?.remove();
    }catch(error){
     if(batch.stopped){job.state.textContent='Cancelled';break}
-    job.state.textContent='Failed · '+error.message;failed++;
+    job.state.textContent='Failed · '+error.message;failedJobs.add(job);
+    if(!job.replacement){
+     const label=document.createElement('label');label.textContent=' Replace file ';
+     const pick=document.createElement('input');pick.type='file';pick.disabled=busy;pick.accept='image/png,image/jpeg,image/webp';
+     pick.onchange=()=>{if(pick.files[0]){job.input=pick.files[0];job.li.firstChild.textContent=job.input.name+' · '}};
+     label.append(pick);job.li.append(label);job.replacement=label;
+    }
    }
   }
-  el('batchStatus').textContent=(batch.stopped?'Batch cancelled':'Batch finished')+' · '+completed+' completed · '+failed+' failed';
+  el('batchStatus').textContent=(batch.stopped?'Batch cancelled':'Batch finished')+' · '+batchUrls.length+' completed · '+failedJobs.size+' failed';
  }catch(error){el('batchStatus').textContent=error.message}
  finally{
   for(const job of jobs)if(job.state.textContent==='Queued')job.state.textContent=batch.stopped?'Cancelled':'Skipped';
   try{if(batch.id)await control('close',batch.id)}
   catch(error){el('batchStatus').textContent+=' · Batch cleanup failed: '+error.message}
   finally{
-   currentBatch=null;el('stopBatch').hidden=true;el('clearBatch').hidden=false;setBusy(false);
+   clearTimeout(polling);currentBatch=null;el('stopBatch').hidden=true;el('clearBatch').hidden=false;setBusy(false);
   }
  }
 };
@@ -354,7 +390,10 @@ for(const id of ['scale','format']){
  groups[id]=group;
 }
 function syncSettings(){
- const ai=el('mode').value==='ai';el('model').disabled=!ai;el('compareModels').disabled=!ai||!loaded||!['photo','illustration'].every(id=>library.models.some(m=>m.id===id&&m.installed));el('strength').disabled=!ai;
+ const ai=el('mode').value==='ai';
+ el('lowMemory').disabled=!ai;
+ groups.scale.hidden=Boolean(el('sizeBy').value);
+ el('model').disabled=!ai;el('compareModels').disabled=!ai||!loaded||library.models.filter(m=>m.installed).length<2;el('strength').disabled=!ai;
  if(!ai){if(!el('strength').dataset.saved)el('strength').dataset.saved=el('strength').value;el('strength').value='0'}
  else if(el('strength').dataset.saved){el('strength').value=el('strength').dataset.saved;delete el('strength').dataset.saved}
  el('strengthValue').textContent=el('strength').value+'%';
@@ -401,14 +440,37 @@ el('compareModels').onclick=async()=>{
  setBusy(true);el('progress').hidden=false;
  try{
   await settleBlend();clearResult();await beginJob();
-  for(const [model,target] of [['photo','photoDetail'],['illustration','artDetail']]){
+  const left=el('leftModel').value,right=el('rightModel').value;
+  if(!left||!right||left===right)throw Error('Choose two different installed models.');
+  for(const [model,target,tag,use] of [[left,'before','beforeTag','useLeft'],[right,'after','blendTag','useRight']]){
+   const start=performance.now();
+   const name=library.models.find(m=>m.id===model).name;
+   el('status').textContent='Comparing '+name+'…';
    el(target).src=await render('ai',true,'png',file,null,null,model,100);await el(target).decode();
+   if(stopRequested)throw Error('Cancelled.');
+   el(tag).textContent=name+' · '+((performance.now()-start)/1000).toFixed(2)+' s';
+   el(use).textContent='Use '+name;el(use).onclick=()=>{el('model').value=model;settingsChanged()};
   }
-  if(stopRequested)throw Error('Cancelled.');
-  el('modelPair').hidden=false;el('status').textContent='Same crop · both models at 100% AI strength';
+  el('before').classList.remove('original');el('before').style.backgroundColor='';
+  el('before').alt='Left model preview';el('stage').classList.add('comparing');
+  el('before').hidden=el('comparison').hidden=el('result').hidden=false;el('poster').hidden=true;
+  el('modelPair').hidden=false;el('zoom').disabled=false;el('status').textContent='Same crop · both models at 100% AI strength';
  }catch(error){el('status').textContent=error.message}
  finally{await finishJob();setBusy(false);el('progress').hidden=true}
 };
+async function loadHistory(){
+ const response=await fetch('/performance/history',{headers:auth()});
+ if(!response.ok)throw Error('Benchmark history unavailable.');
+ const {runs}=await response.json();
+ el('benchHistory').replaceChildren(...runs.map(run=>{
+  const li=document.createElement('li'),model=library.models.find(m=>m.id===run.model);
+  li.textContent=[model?.name||run.model,run.adapter+' (device '+run.requested_device+')',run.input.join(' × ')+' → '+run.scale+'×',run.seconds+' s',run.retry_tile?'fallback '+run.retry_tile+' px':(run.low_memory?'64 px tiles':'128 px tiles'),new Date(run.timestamp*1000).toLocaleString()].join(' · ');
+  return li;
+ }));
+ if(!runs.length)el('benchHistory').textContent='No saved runs yet.';
+}
+loadHistory().catch(e=>el('benchHistory').textContent=e.message);
+el('cancelBenchmark').onclick=()=>el('cancelExport').click();
 let perfUrl=null;
 el('testPerformance').onclick=async()=>{
  if(busy)return;
@@ -416,13 +478,14 @@ el('testPerformance').onclick=async()=>{
  try{
   await settleBlend();
   const params=new URLSearchParams({model:el('model').value,gpu:el('device').value,scale:el('scale').value,size:el('perfSize').value});
+  await beginJob();el('cancelBenchmark').hidden=false;params.set('batch',editorJob);if(el('lowMemory').checked)params.set('low_memory','1');
   const r=await fetch('/performance?'+params,{method:'POST',headers:auth()});if(!r.ok)throw Error(await r.text());
   const report=await r.json();
   el('perfResult').textContent=(report.completed?'Completed':'Failed')+' · '+report.adapter+' · '+report.input.join(' × ')+' → '+(report.output?.join(' × ')||'—')+' · '+report.seconds+' s'+(report.error?' · '+report.error:'');
   if(perfUrl)URL.revokeObjectURL(perfUrl);
   perfUrl=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
-  el('perfDownload').href=perfUrl;el('perfDownload').hidden=false;
- }catch(error){el('perfResult').textContent=error.message}finally{setBusy(false)}
+  el('perfDownload').href=perfUrl;el('perfDownload').hidden=false;await loadHistory();if(report.history_error)el('perfResult').textContent+=' · '+report.history_error;
+ }catch(error){el('perfResult').textContent=error.message}finally{el('cancelBenchmark').hidden=true;await finishJob();setBusy(false)}
 };
 let presetMap={};
 async function presets(method='GET',body=null,selected=''){
@@ -435,7 +498,7 @@ async function presets(method='GET',body=null,selected=''){
 el('savePreset').onclick=async()=>{
  const name=el('presetName').value.trim();
  try{
-  await presets('POST',{name,mode:el('mode').value,model:el('model').value,scale:el('scale').value,format:el('format').value,strength:Number(el('strength').value)},name);
+  await presets('POST',{name,mode:el('mode').value,model:el('model').value,scale:el('scale').value,format:el('format').value,strength:Number(el('strength').value),axis:el('sizeBy').value,target:Number(el('targetPx').value)||2560,low_memory:el('lowMemory').checked},name);
   el('presetNote').textContent='Saved '+name;
  }catch(e){el('presetNote').textContent=e.message}
 };
@@ -446,6 +509,8 @@ el('preset').onchange=()=>{
  if(value.mode==='ai'&&!library.models.some(m=>m.id===value.model&&m.installed)){el('presetNote').textContent='Install this preset’s model in Manage models first.';return}
  for(const key of ['mode','scale','format','strength'])el(key).value=value[key];
  if(Array.from(el('model').options).some(option=>option.value===value.model))el('model').value=value.model;
+ el('sizeBy').value=value.axis||'';el('pixelTarget').hidden=!value.axis;
+ el('targetPx').value=value.target||2560;el('lowMemory').checked=Boolean(value.low_memory);
  delete el('strength').dataset.saved;settingsChanged();el('presetNote').textContent='Applied '+name;
 };
 el('removePreset').onclick=async()=>{
@@ -455,6 +520,12 @@ el('removePreset').onclick=async()=>{
 presets().catch(e=>{el('presetNote').textContent=e.message});
 
 function showModelCards(){
+ const installed=library.models.filter(m=>m.installed);
+ for(const [id,index] of [['leftModel',0],['rightModel',1]]){
+  const select=el(id),previous=select.value;
+  select.replaceChildren(...installed.map(m=>new Option(m.name,m.id)));
+  select.value=installed.some(m=>m.id===previous)?previous:(installed[index]?.id||'');
+ }
  const cards=el('modelCards');
  cards.replaceChildren();
  for(const m of library.models){

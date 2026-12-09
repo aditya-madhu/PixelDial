@@ -18,7 +18,7 @@ import webbrowser
 import model_library
 from quality import SAMPLES, measure
 
-from flask import Flask, abort, render_template, request, send_file
+from flask import has_request_context, Flask, abort, render_template, request, send_file
 from PIL import Image, ImageFilter, ImageOps, UnidentifiedImageError
 
 ROOT = Path(__file__).resolve().parent
@@ -43,7 +43,7 @@ class ExportJob(threading.Event):
         self.devices = {}
 
     def report(self, stage, done=0, total=0):
-        self.progress = dict(stage=stage, done=done, total=total)
+        self.progress = dict(stage=stage, done=done, total=total, retry_tile=getattr(self, "tile", None))
 
 
 class Cancelled(Exception):
@@ -191,7 +191,27 @@ def requested_device():
     return device
 
 
+class GpuMemoryError(EngineError):
+    pass
+
+
 def upscale(image, device, event=None, model=MODEL):
+    low_memory = has_request_context() and request.args.get("low_memory") == "1"
+    tile = getattr(event, "tile", None) or (64 if low_memory else 128)
+    while True:
+        try:
+            return upscale_once(image, device, event, model, tile)
+        except GpuMemoryError:
+            if tile <= 32:
+                raise
+            tile //= 2
+            if event is not None:
+                event.tile = tile
+                event.report(f"GPU memory retry · {tile} px tiles")
+            check_cancel(event)
+
+
+def upscale_once(image, device, event, model, tile):
     check_cancel(event)
     exe = engine_path(model)
     if not exe:
@@ -200,7 +220,7 @@ def upscale(image, device, event=None, model=MODEL):
         src, dst = Path(tmp) / "input.png", Path(tmp) / "output.png"
         image.save(src)
         command = [str(exe), "-i", str(src), "-o", str(dst), "-m", "models",
-                   "-n", model, "-s", "4", "-t", "128"]
+                   "-n", model, "-s", "4", "-t", str(tile)]
         if device:
             command.extend(["-g", device])
         try:
@@ -224,6 +244,9 @@ def upscale(image, device, event=None, model=MODEL):
             raise EngineError("The GPU job timed out. Try a smaller image.") from exc
         except OSError as exc:
             raise EngineError("The GPU engine could not start. Check the installation.") from exc
+        log = stderr.decode(errors="replace")
+        if re.search(r"VK_ERROR_OUT_OF_(DEVICE|HOST)_MEMORY|out of (device |gpu )?memory|vkAllocateMemory failed", log, re.I):
+            raise GpuMemoryError("GPU memory exhausted. Try a smaller image.")
         if proc.returncode or not dst.is_file():
             raise EngineError("The GPU engine failed. Check the selected device and Vulkan driver.")
         try:
@@ -233,7 +256,6 @@ def upscale(image, device, event=None, model=MODEL):
                 output = result_image.convert("RGB")
         except (OSError, ValueError) as exc:
             raise EngineError("The GPU engine returned an unreadable image. Retry the export or check the driver.") from exc
-        log = stderr.decode(errors="replace")
         devices = dict(re.findall(r"^\[(\d+) ([^\]\r\n]+)\]\s+queueC=", log, re.MULTILINE))
         if event is not None:
             event.devices = devices
@@ -311,6 +333,13 @@ def performance():
         with Image.open(ROOT / "static" / "mountain-cabin.jpg") as sample:
             image = ImageOps.fit(sample.convert("RGB"), (side, side))
         job = ExportJob()
+        if "batch" in request.args:
+            with batch_lock:
+                entry = batches.get(request.args["batch"])
+            if not entry:
+                return fail("Job expired.", 409)
+            job = entry[0]
+            check_cancel(job)
         start = time.perf_counter()
         report = dict(system=platform.platform(), model=model, scale=scale,
                       input=[side, side], requested_device=device or "auto")
@@ -329,12 +358,40 @@ def performance():
         report["seconds"] = round(time.perf_counter() - start, 3)
         report["adapter"] = job.devices.get(device) or (
             next(iter(job.devices.values())) if len(job.devices) == 1 else "Unconfirmed")
+        report["low_memory"] = request.args.get("low_memory") == "1"
+        report["retry_tile"] = getattr(job, "tile", None)
+        if report["completed"]:
+            try:
+                benchmark_history(report)
+            except (OSError, sqlite3.Error):
+                report["history_error"] = "Timing succeeded, but history could not be saved."
         return report
     finally:
         slot.release()
 
 
 preset_file = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "PixelDial" / "presets.sqlite3"
+
+
+def benchmark_history(report=None):
+    preset_file.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(preset_file, timeout=5)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS benchmark_runs (id INTEGER PRIMARY KEY, result TEXT NOT NULL)")
+        if report is not None:
+            report["timestamp"] = int(time.time())
+            db.execute("INSERT INTO benchmark_runs(result) VALUES (?)", (json.dumps(report),))
+            db.execute("DELETE FROM benchmark_runs WHERE id NOT IN (SELECT id FROM benchmark_runs ORDER BY id DESC LIMIT 100)")
+        return [json.loads(row[0]) for row in db.execute("SELECT result FROM benchmark_runs ORDER BY id DESC")]
+
+
+@app.get("/performance/history")
+def performance_history():
+    if not valid_token():
+        abort(403)
+    try:
+        return {"runs": benchmark_history()}
+    except (OSError, sqlite3.Error):
+        return fail("Could not read benchmark history.", 503)
 
 
 @app.route("/presets", methods=["GET", "POST", "DELETE"])
@@ -361,6 +418,12 @@ def presets():
                             or settings["scale"] not in ("2", "4") or settings["format"] not in ("jpeg", "png")
                             or type(settings["strength"]) is not int or not 0 <= settings["strength"] <= 100):
                         return fail("Invalid export settings.")
+                    axis = body.get("axis", "")
+                    target = body.get("target", 2560)
+                    low_memory = body.get("low_memory", False)
+                    if axis not in ("", "width", "height", "longest") or type(target) is not int or target < 1 or type(low_memory) is not bool:
+                        return fail("Invalid target or memory setting.")
+                    settings.update(axis=axis, target=target, low_memory=low_memory)
                     db.execute("INSERT OR REPLACE INTO presets VALUES (?, ?)", (name, json.dumps(settings)))
             return {"presets": {name: json.loads(value) for name, value in db.execute("SELECT * FROM presets")}}
     except (OSError, sqlite3.Error, ValueError):
@@ -491,6 +554,15 @@ def process():
             if source.format not in ("JPEG", "PNG", "WEBP") or source.width * source.height > 16_000_000:
                 return fail("Choose a JPG, PNG or WebP up to 16 megapixels.")
             im = ImageOps.exif_transpose(source).convert("RGBA")
+        axis = request.args.get("axis")
+        numerator, denominator = scale, 1
+        if axis is not None:
+            length = request.args.get("target", type=int)
+            sides = {"width": im.width, "height": im.height, "longest": max(im.size)}
+            if axis not in sides or not length or length < 1 or length > 4 * sides[axis]:
+                return fail("Choose a positive target up to 4× the original dimension.")
+            numerator, denominator = length, sides[axis]
+            scale = 2 if numerator <= 2 * denominator else 4
         if "x" in request.args or "y" in request.args:
             x, y = (float(request.args[k]) for k in ("x", "y"))
             if not (0 <= x <= 1 and 0 <= y <= 1):
@@ -499,8 +571,8 @@ def process():
             left = min(max(0, int(x * im.width) - w // 2), im.width - w)
             top = min(max(0, int(y * im.height) - h // 2), im.height - h)
             im = im.crop((left, top, left + w, top + h))
-        size = (im.width * scale, im.height * scale)
-        if scale == 4 and size[0] * size[1] > 48_000_000:
+        size = tuple(max(1, (2 * side * numerator + denominator) // (2 * denominator)) for side in im.size)
+        if scale == 4 and (size[0] * size[1] > 48_000_000 or (mode == "ai" and im.width * im.height * 16 > 48_000_000)):
             return fail("Full output exceeds 48 megapixels. Choose 2× or preview a detail.")
         if fmt == "jpeg" and max(size) > 65500:
             return fail("JPEG supports up to 65,500 pixels per side. Choose PNG or a smaller export.")
@@ -529,6 +601,8 @@ def process():
                 padded = im.convert("RGBa").filter(ImageFilter.BoxBlur(3)).convert("RGBA")
                 rgb.paste(padded.convert("RGB"), mask=alpha.point(lambda a: 255 if a == 0 else 0))
             out = export_ai(rgb, device, scale, event, model=MODELS[model])
+            if out.size != size:
+                out = out.resize(size, Image.Resampling.LANCZOS)
             if transparent:
                 out.putalpha(alpha.resize(size, Image.Resampling.BICUBIC))
             check_cancel(event)
@@ -542,6 +616,8 @@ def process():
             event.report("Encoding export")
         response = encoded_image(out, fmt)
         check_cancel(event)
+        if getattr(event, "tile", None):
+            response.headers["X-PixelDial-Retry-Tile"] = str(event.tile)
         pending_draft = None
         return response
     except (UnidentifiedImageError, Image.DecompressionBombError, ValueError, KeyError):

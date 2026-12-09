@@ -71,6 +71,54 @@ with sync_playwright() as driver:
     with zipfile.ZipFile(result.value.path()) as archive:
         assert len(archive.namelist()) == 1 and archive.testzip() is None
         assert Image.open(BytesIO(archive.read(archive.namelist()[0]))).size == (64, 64)
+    page.locator("#clearBatch").click()
+    page.locator("#editorTab").click()
+    page.locator("#lowMemory").check()
+    page.locator("#comparePanel summary").click()
+    page.locator("#leftModel").select_option("general")
+    page.locator("#rightModel").select_option("gentle")
+    page.locator("#compareModels").click()
+    expect(page.locator("#useRight")).to_be_visible(timeout=120_000)
+    expect(page.locator("#beforeTag")).to_contain_text("General v3")
+    expect(page.locator("#blendTag")).to_contain_text("weak denoise")
+    page.locator("#slider").fill("73")
+    expect(page.locator("#before")).to_be_visible()
+    page.locator("#useLeft").click()
+    expect(page.locator("#model")).to_have_value("general")
+
+    page.locator("#gpuPanel summary").first.click()
+    page.locator("#perfSize").select_option("64")
+    page.locator("#testPerformance").click()
+    expect(page.locator("#perfResult")).to_contain_text("Completed", timeout=120_000)
+    page.reload()
+    expect(page.locator("#benchHistory")).to_contain_text("64 × 64")
+    expect(page.locator("#benchHistory")).to_contain_text("General v3")
+    page.locator("#file").set_input_files(sample)
+    page.locator("#sizeBy").select_option("longest")
+    page.locator("#targetPx").fill("51")
+    expect(page.locator("#dimensions")).to_have_text("51 × 51 px")
+    with page.expect_download() as custom:
+        page.locator("#full").click()
+    assert Image.open(custom.value.path()).size == (51, 51)
+
+    page.locator("#mode").select_option("bicubic")
+    page.locator("#batchTab").click()
+    broken = {"name":"bad.png", "mimeType":"image/png", "buffer":b"bad"}
+    good = {"name":"good.png", "mimeType":"image/png", "buffer":sample.read_bytes()}
+    page.locator("#batchFiles").set_input_files([good, broken])
+    page.locator("#startBatch").click()
+    expect(page.locator("#batchStatus")).to_contain_text("1 completed · 1 failed")
+    first_url = page.locator("#queue a").first.get_attribute("href")
+    page.locator("#queue input").set_input_files(sample)
+    page.locator("#retryBatch").click()
+    expect(page.locator("#batchStatus")).to_contain_text("2 completed · 0 failed")
+    assert page.locator("#queue a").first.get_attribute("href") == first_url
+    with page.expect_download() as combined:
+        page.locator("#zipBatch").click()
+    with zipfile.ZipFile(combined.value.path()) as archive:
+        assert len(archive.namelist()) == 2 and archive.testzip() is None
+        for name in archive.namelist():
+            assert Image.open(BytesIO(archive.read(name))).size == (51, 51)
     assert not errors, errors
     browser.close()
     print("Default persisted after reload, editor PNG and batch ZIP passed.")
