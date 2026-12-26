@@ -15,6 +15,22 @@ Compare the same detail across two AI models, dial in the strength, and export a
 
 **Updating an existing copy?** Close PixelDial and copy the contents of the new project folder into your existing folder, alongside `Start.cmd`. Your installed engine and downloaded models stay available.
 
+### Check an incomplete AI installation
+
+If bicubic resizing works but the bundled AI models are unavailable, open PowerShell in the extracted PixelDial folder and run
+
+```powershell
+@(
+  'engine/realesrgan-ncnn-vulkan.exe'
+  'engine/models/realesrgan-x4plus.bin'
+  'engine/models/realesrgan-x4plus-anime.bin'
+) | ForEach-Object {
+  [pscustomobject]@{ File = $_; Present = Test-Path -LiteralPath $_ -PathType Leaf }
+}
+```
+
+A `False` result identifies a missing file. Confirm the folder contains `Setup AI.cmd`, then rerun it and check its download messages. Three `True` results confirm file presence only. Use the cabin preview above to check that inference works on your GPU.
+
 ## Inside the editor
 
 | What you want to do | Where to start |
